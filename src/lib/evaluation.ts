@@ -1,0 +1,143 @@
+import type { Label, Locale } from "../types";
+
+/**
+ * Ground truth for evaluating the methods: the CSV's 0/1 label column, or
+ * "anomalous from this point on" (an onset the user sets in the sidebar).
+ */
+export type GroundTruth = { kind: "labels"; labels: ReadonlyArray<number>; column?: string } | { kind: "onset"; index: number };
+
+/** Which judgement counts as a detection: any flag (warning or anomaly), or anomalies only. */
+export type DetectLevel = "warning" | "anomaly";
+
+/** A run of points [start, end). */
+export interface Span {
+  start: number;
+  end: number;
+}
+
+export interface DetectionScore {
+  /** Anomalous periods (outside the training range). */
+  events: number;
+  detectedEvents: number;
+  /** Points from the start of each detected event to its first flag. */
+  delays: number[];
+  meanDelay: number | null;
+  /** Start index of each detected event, matching `delays` (to show the delay as time). */
+  delayStarts: number[];
+  /** Normal points outside the training range, and how many of them were flagged. */
+  normalPoints: number;
+  falseAlarms: number;
+  falseAlarmRate: number | null;
+  truePositives: number;
+  precision: number | null;
+  recall: number | null;
+  f1: number | null;
+}
+
+export function truthMask(gt: GroundTruth, n: number): boolean[] {
+  if (gt.kind === "onset") return Array.from({ length: n }, (_, i) => i >= gt.index);
+  return Array.from({ length: n }, (_, i) => gt.labels[i] === 1);
+}
+
+function spans(mask: ReadonlyArray<boolean>): Span[] {
+  const out: Span[] = [];
+  let start = -1;
+  mask.forEach((on, i) => {
+    if (on && start < 0) start = i;
+    if (!on && start >= 0) {
+      out.push({ start, end: i });
+      start = -1;
+    }
+  });
+  if (start >= 0) out.push({ start, end: mask.length });
+  return out;
+}
+
+export function truthSegments(gt: GroundTruth, n: number): Span[] {
+  return spans(truthMask(gt, n));
+}
+
+const ratio = (a: number, b: number) => (b > 0 ? a / b : null);
+
+/**
+ * Score one method's labels against the ground truth. The training range is left out:
+ * the model has seen it, so it says nothing about how well the method detects.
+ */
+export function scoreDetection(labels: ReadonlyArray<Label>, gt: GroundTruth, train: Span, level: DetectLevel): DetectionScore {
+  const n = labels.length;
+  const truth = truthMask(gt, n);
+  const evaluated = (i: number) => i < train.start || i >= train.end;
+  const flagged = (i: number) => (level === "warning" ? labels[i] !== "normal" : labels[i] === "anomaly");
+
+  let normalPoints = 0;
+  let falseAlarms = 0;
+  let truePositives = 0;
+  let positives = 0;
+  for (let i = 0; i < n; i++) {
+    if (!evaluated(i)) continue;
+    if (truth[i]) {
+      positives += 1;
+      if (flagged(i)) truePositives += 1;
+    } else {
+      normalPoints += 1;
+      if (flagged(i)) falseAlarms += 1;
+    }
+  }
+
+  const events = spans(truth.map((t, i) => t && evaluated(i)));
+  const delays: number[] = [];
+  const delayStarts: number[] = [];
+  for (const e of events) {
+    for (let i = e.start; i < e.end; i++) {
+      if (flagged(i)) {
+        delays.push(i - e.start);
+        delayStarts.push(e.start);
+        break;
+      }
+    }
+  }
+
+  const precision = ratio(truePositives, truePositives + falseAlarms);
+  const recall = ratio(truePositives, positives);
+  const f1 = precision !== null && recall !== null && precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : null;
+  return {
+    events: events.length,
+    detectedEvents: delays.length,
+    delays,
+    delayStarts,
+    meanDelay: delays.length ? delays.reduce((a, b) => a + b, 0) / delays.length : null,
+    normalPoints,
+    falseAlarms,
+    falseAlarmRate: ratio(falseAlarms, normalPoints),
+    truePositives,
+    precision,
+    recall,
+    f1: precision === 0 && recall === 0 ? 0 : f1,
+  };
+}
+
+/** Milliseconds between two points, when both timestamps parse as dates. */
+export function durationMs(timestamps: ReadonlyArray<string> | null, from: number, to: number): number | null {
+  if (!timestamps) return null;
+  // "2026-12-01 00:00:00" -> ISO form, which every engine (WebKit included) parses.
+  const parse = (s: string | undefined) => (s === undefined ? NaN : Date.parse(s.trim().replace(" ", "T")));
+  const a = parse(timestamps[from]);
+  const b = parse(timestamps[to]);
+  return Number.isFinite(a) && Number.isFinite(b) ? b - a : null;
+}
+
+export function formatDuration(ms: number, locale: Locale): string {
+  const total = Math.round(Math.abs(ms) / 1000);
+  const [d, h, m, s] = [Math.floor(total / 86400), Math.floor(total / 3600) % 24, Math.floor(total / 60) % 60, total % 60];
+  const u = locale === "ja" ? { d: "日", h: "時間", m: "分", s: "秒", sep: "" } : { d: "d", h: "h", m: "m", s: "s", sep: " " };
+  const parts = d ? [`${d}${u.d}`, `${h}${u.h}`] : h ? [`${h}${u.h}`, `${m}${u.m}`] : m ? [`${m}${u.m}`, `${s}${u.s}`] : [`${s}${u.s}`];
+  return parts.join(u.sep);
+}
+
+/** "+120点 (20分0秒)": the delay in points, with the time it spans when the timestamps tell it. */
+export function formatDelay(points: number, start: number, timestamps: ReadonlyArray<string> | null, locale: Locale): string {
+  const rounded = Math.round(points);
+  const text = locale === "ja" ? `+${rounded.toLocaleString("en-US")}点` : `+${rounded.toLocaleString("en-US")} pts`;
+  const ms = durationMs(timestamps, start, start + rounded);
+  return ms === null ? text : `${text} (${formatDuration(ms, locale)})`;
+}

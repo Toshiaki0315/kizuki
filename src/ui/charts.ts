@@ -2,6 +2,7 @@ import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 
 import { fixedYRange, indexAxis, markerSeries } from "../lib/chartData";
+import type { Span } from "../lib/evaluation";
 import { formatNumber } from "../lib/format";
 import type { Segment } from "../lib/segments";
 import { normalizeView, panView, type ViewRange } from "../lib/viewRange";
@@ -16,6 +17,7 @@ export const COLORS = {
   anomaly: "#ef4444",
   warningBand: "rgba(240, 163, 58, 0.16)",
   anomalyBand: "rgba(239, 68, 68, 0.16)",
+  truth: "#c084fc",
   axis: "#9aa0a6",
   grid: "#2f3237",
 };
@@ -28,6 +30,46 @@ export interface Overlay {
   trainEnd: number;
   trainLabel: string;
   segments: Segment[];
+  /** Ground-truth anomalous periods (evaluation); empty when none is set. */
+  truth: Span[];
+  truthLabel: string;
+}
+
+/** Ground truth: a strip along the top of each anomalous period and a dashed line where it starts. */
+function drawTruth(u: uPlot, overlay: Overlay, withLabel: boolean): void {
+  if (overlay.truth.length === 0) return;
+  const { ctx, bbox } = u;
+  const dpr = devicePixelRatio;
+  const right = bbox.left + bbox.width;
+  ctx.save();
+  ctx.fillStyle = COLORS.truth;
+  ctx.strokeStyle = COLORS.truth;
+  ctx.lineWidth = 1.5 * dpr;
+  for (const span of overlay.truth) {
+    const x0 = u.valToPos(span.start - 0.5, "x", true);
+    const x1 = u.valToPos(span.end - 0.5, "x", true);
+    if (x1 < bbox.left || x0 > right) continue;
+    const a = Math.max(x0, bbox.left);
+    ctx.globalAlpha = 0.85;
+    ctx.fillRect(a, bbox.top, Math.max(Math.min(x1, right) - a, dpr), 4 * dpr);
+    ctx.globalAlpha = 1;
+    if (x0 >= bbox.left) {
+      ctx.setLineDash([5 * dpr, 4 * dpr]);
+      ctx.beginPath();
+      ctx.moveTo(x0, bbox.top);
+      ctx.lineTo(x0, bbox.top + bbox.height);
+      ctx.stroke();
+    }
+  }
+  const x = u.valToPos(overlay.truth[0].start - 0.5, "x", true);
+  if (withLabel && x >= bbox.left && x <= right) {
+    ctx.setLineDash([]);
+    ctx.font = `${12 * dpr}px -apple-system, sans-serif`;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillText(overlay.truthLabel, x + 6 * dpr, bbox.top + 8 * dpr);
+  }
+  ctx.restore();
 }
 
 function drawTrainBand(u: uPlot, overlay: Overlay, withLabel: boolean): void {
@@ -195,7 +237,7 @@ export function createSignalChart(
     ],
     hooks: {
       drawClear: [(u) => drawSegments(u, overlay.segments)],
-      draw: [(u) => drawTrainBand(u, overlay, true)],
+      draw: [(u) => drawTrainBand(u, overlay, true), (u) => drawTruth(u, overlay, true)],
       setScale: [link.hook],
     },
   };
@@ -215,6 +257,8 @@ export function createSignalChart(
 
 export interface ScoreChart {
   redraw(): void;
+  /** Repaint the overlays only (cheaper than `redraw`, which also recomputes the y range). */
+  repaint(): void;
   setView(view: ViewRange | null): void;
   destroy(): void;
 }
@@ -293,6 +337,7 @@ export function createScoreChart(
       draw: [
         (u) => {
           drawTrainBand(u, overlay, false);
+          drawTruth(u, overlay, false);
           const { warning_threshold: w, anomaly_threshold: a } = overlay.thresholds;
           drawThreshold(u, a, COLORS.anomaly, overlay.anomalyLabel(formatNumber(a)), "above");
           drawThreshold(u, w, COLORS.warning, overlay.warningLabel(formatNumber(w)), "below");
@@ -312,6 +357,7 @@ export function createScoreChart(
       link.quietly(() => chart.setData(data, true));
       link.apply(sync.get());
     },
+    repaint: () => chart.redraw(false, false),
     setView: link.apply,
     destroy: () => {
       ro.disconnect();

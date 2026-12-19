@@ -11,14 +11,40 @@ use tauri::{AppHandle, Runtime};
 /// Event the page listens to; its payload is the action id (e.g. "open-csv").
 pub const MENU_EVENT: &str = "menu";
 
-/// Report exports: only enabled once there are results to export.
-pub const EXPORT_ITEMS: [Item; 3] = [Item::ExportHtml, Item::ExportSummary, Item::ExportPoints];
+/// Items the page enables and disables together (see `set_group_enabled`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Group {
+    /// Report exports: only enabled once there are results to export.
+    Export,
+    /// Saving a project: only enabled once data is loaded.
+    Project,
+}
+
+impl Group {
+    pub fn items(self) -> &'static [Item] {
+        match self {
+            Group::Export => &[Item::ExportHtml, Item::ExportSummary, Item::ExportPoints],
+            Group::Project => &[Item::SaveProject],
+        }
+    }
+
+    /// The group named by the page ("export" or "project").
+    pub fn parse(name: &str) -> Option<Group> {
+        match name {
+            "export" => Some(Group::Export),
+            "project" => Some(Group::Project),
+            _ => None,
+        }
+    }
+}
 
 /// Menu items: the app's own actions first, then standard items handled by macOS itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Item {
     Settings,
     OpenCsv,
+    OpenProject,
+    SaveProject,
     ExportHtml,
     ExportSummary,
     ExportPoints,
@@ -47,6 +73,8 @@ impl Item {
         match self {
             Item::Settings => Some("open-settings"),
             Item::OpenCsv => Some("open-csv"),
+            Item::OpenProject => Some("open-project"),
+            Item::SaveProject => Some("save-project"),
             Item::ExportHtml => Some("export-html"),
             Item::ExportSummary => Some("export-summary"),
             Item::ExportPoints => Some("export-points"),
@@ -55,21 +83,25 @@ impl Item {
     }
 
     pub fn initially_enabled(self) -> bool {
-        !EXPORT_ITEMS.contains(&self)
+        !Group::Export.items().contains(&self) && !Group::Project.items().contains(&self)
     }
 
     fn accelerator(self) -> Option<&'static str> {
         match self {
             Item::Settings => Some("CmdOrCtrl+,"),
             Item::OpenCsv => Some("CmdOrCtrl+O"),
+            Item::OpenProject => Some("CmdOrCtrl+Shift+O"),
+            Item::SaveProject => Some("CmdOrCtrl+S"),
             _ => None,
         }
     }
 }
 
-const ACTIONS: [Item; 5] = [
+const ACTIONS: [Item; 7] = [
     Item::Settings,
     Item::OpenCsv,
+    Item::OpenProject,
+    Item::SaveProject,
     Item::ExportHtml,
     Item::ExportSummary,
     Item::ExportPoints,
@@ -123,6 +155,9 @@ pub fn layout(app_name: &str) -> Vec<Section> {
             &[
                 OpenCsv,
                 Separator,
+                OpenProject,
+                SaveProject,
+                Separator,
                 ExportHtml,
                 ExportSummary,
                 ExportPoints,
@@ -152,6 +187,8 @@ pub fn label(item: Item, app_name: &str) -> Option<String> {
         Item::Quit => return Some(format!("{app_name} を終了")),
         Item::Settings => "設定…",
         Item::OpenCsv => "CSVを開く…",
+        Item::OpenProject => "プロジェクトを開く…",
+        Item::SaveProject => "プロジェクトを保存…",
         Item::ExportHtml => "HTMLレポートを出力…",
         Item::ExportSummary => "サマリーCSVを出力…",
         Item::ExportPoints => "時系列CSVを出力…",
@@ -197,6 +234,8 @@ fn predefined<R: Runtime>(
     match item {
         Item::Settings
         | Item::OpenCsv
+        | Item::OpenProject
+        | Item::SaveProject
         | Item::ExportHtml
         | Item::ExportSummary
         | Item::ExportPoints => {
@@ -247,8 +286,12 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     Ok(menu)
 }
 
-/// Enable or disable the report export items (the page calls this when results come and go).
-pub fn set_export_enabled<R: Runtime>(app: &AppHandle<R>, enabled: bool) -> tauri::Result<()> {
+/// Enable or disable a group of items (the page calls this when data and results come and go).
+pub fn set_group_enabled<R: Runtime>(
+    app: &AppHandle<R>,
+    group: Group,
+    enabled: bool,
+) -> tauri::Result<()> {
     let Some(menu) = app.menu() else {
         return Ok(());
     };
@@ -256,7 +299,7 @@ pub fn set_export_enabled<R: Runtime>(app: &AppHandle<R>, enabled: bool) -> taur
         let Some(submenu) = entry.as_submenu() else {
             continue;
         };
-        for id in EXPORT_ITEMS.iter().filter_map(|i| i.action()) {
+        for id in group.items().iter().filter_map(|i| i.action()) {
             if let Some(item) = submenu.get(id).and_then(|k| k.as_menuitem().cloned()) {
                 item.set_enabled(enabled)?;
             }
@@ -357,6 +400,8 @@ mod tests {
             labels,
             [
                 "CSVを開く…",
+                "プロジェクトを開く…",
+                "プロジェクトを保存…",
                 "HTMLレポートを出力…",
                 "サマリーCSVを出力…",
                 "時系列CSVを出力…",
@@ -372,6 +417,9 @@ mod tests {
         assert_eq!(Item::ExportHtml.action(), Some("export-html"));
         assert_eq!(Item::ExportSummary.action(), Some("export-summary"));
         assert_eq!(Item::ExportPoints.action(), Some("export-points"));
+        assert_eq!(Item::OpenProject.action(), Some("open-project"));
+        assert_eq!(Item::SaveProject.action(), Some("save-project"));
+        assert_eq!(action_for_id("save-project"), Some("save-project"));
         assert_eq!(Item::Copy.action(), None);
         assert_eq!(action_for_id("export-points"), Some("export-points"));
         assert_eq!(action_for_id("something-else"), None);
@@ -380,9 +428,24 @@ mod tests {
     #[test]
     fn exports_start_disabled_until_there_are_results() {
         assert!(Item::OpenCsv.initially_enabled());
-        for item in EXPORT_ITEMS {
+        assert!(Item::OpenProject.initially_enabled());
+        for item in Group::Export.items().iter().chain(Group::Project.items()) {
             assert!(!item.initially_enabled());
         }
+    }
+
+    #[test]
+    fn page_toggles_menu_groups_by_name() {
+        assert_eq!(Group::parse("export"), Some(Group::Export));
+        assert_eq!(Group::parse("project"), Some(Group::Project));
+        assert_eq!(Group::parse("other"), None);
+        assert_eq!(Group::Project.items(), &[Item::SaveProject]);
+    }
+
+    #[test]
+    fn project_shortcuts() {
+        assert_eq!(Item::SaveProject.accelerator(), Some("CmdOrCtrl+S"));
+        assert_eq!(Item::OpenProject.accelerator(), Some("CmdOrCtrl+Shift+O"));
     }
 
     #[test]

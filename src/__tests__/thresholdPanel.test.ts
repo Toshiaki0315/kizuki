@@ -45,4 +45,14 @@ describe("buildThresholdPanel", () => {
     expect(h.onReset).toHaveBeenCalledOnce();
     expect(panel.root.textContent).toContain("検知数: 1点 / 5");
   });
+
+  it("shows the evaluation against the ground truth when there is one", () => {
+    const panel = buildThresholdPanel({ result: ok("zscore"), methodName: "Zスコア法", locale: "ja" }, handlers());
+    const line = panel.root.querySelector(".thr-eval") as HTMLElement;
+    panel.update({ warning_threshold: 2, anomaly_threshold: 3 }, { warning: 1, anomaly: 2 });
+    expect(line.classList.contains("hidden")).toBe(true);
+    panel.update({ warning_threshold: 2, anomaly_threshold: 3 }, { warning: 1, anomaly: 2 }, "評価: 検知遅れ +0点");
+    expect(line.classList.contains("hidden")).toBe(false);
+    expect(line.textContent).toBe("評価: 検知遅れ +0点");
+  });
 });

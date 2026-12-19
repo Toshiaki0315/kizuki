@@ -1,0 +1,178 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+import type { Page } from "@playwright/test";
+
+/** Repository root: the folder with methods/ and samples/. */
+export const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const PYTHON = process.env.KIZUKI_PYTHON ?? join(ROOT, ".venv", "bin", "python");
+export const SAMPLES = join(ROOT, "samples");
+
+type Args = Record<string, unknown>;
+type Reply = { value: unknown } | { error: string };
+
+function runPython(module: string, args: string[]): Promise<unknown> {
+  return new Promise((ok, fail) => {
+    const child = spawn(PYTHON, ["-m", `methods.${module}`, ...args], { cwd: ROOT, env: { ...process.env, PYTHONPATH: ROOT } });
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (err += d));
+    child.on("error", fail);
+    child.on("close", (code) => {
+      try {
+        const value = JSON.parse(out) as Record<string, unknown>;
+        if (typeof value.error === "string") fail(value.error);
+        else if (code === 0) ok(value);
+        else fail(`Python exited with an error: ${err.trim()}`);
+      } catch {
+        fail(`Python returned no JSON: ${err.trim()}`);
+      }
+    });
+  });
+}
+
+/** Same arguments as compare_args in src-tauri/src/python_bridge.rs. */
+function compareArgs(a: Args): string[] {
+  const ids = a.methodIds as string[];
+  return [
+    "--csv", String(a.path),
+    ...(ids.length ? ["--methods", ids.join(",")] : []),
+    "--train-start", String(a.trainStart),
+    "--train-ratio", String(a.trainRatio),
+    "--params", JSON.stringify(a.params ?? {}),
+  ];
+}
+
+/**
+ * Stands in for the Rust side (src-tauri/src/lib.rs) during E2E tests. Dialogs answer with
+ * the paths a test sets beforehand; saved files go to the test's own output folder.
+ */
+export class Backend {
+  /** Path the next open dialog returns (null = the user cancels). */
+  nextOpen: string | null = null;
+  /** Path the next save dialog returns. */
+  nextSave: string | null = null;
+  readonly menuEnabled: Record<string, boolean> = {};
+  /** Pause before forwarding each progress event, to make a run slow enough to cancel. */
+  streamDelayMs = 0;
+  private running: ChildProcess | null = null;
+  private streaming = false;
+  private cancelled = false;
+
+  constructor(readonly outDir: string) {
+    mkdirSync(outDir, { recursive: true });
+  }
+
+  async invoke(cmd: string, args: Args, page: Page): Promise<Reply> {
+    try {
+      return { value: await this.handle(cmd, args, page) };
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+
+  private async handle(cmd: string, a: Args, page: Page): Promise<unknown> {
+    switch (cmd) {
+      case "python_status":
+        return { ready: true, python: PYTHON, version: "test", message: null, setup_command: "" };
+      case "list_methods":
+        return runPython("run_method", ["--list"]);
+      case "list_samples":
+        return readdirSync(SAMPLES)
+          .filter((f) => f.toLowerCase().endsWith(".csv"))
+          .sort()
+          .map((file_name) => {
+            const stem = file_name.replace(/\.csv$/i, "");
+            const [machine, kind = ""] = stem.split(/-(.*)/s);
+            return { path: join(SAMPLES, file_name), file_name, machine, kind };
+          });
+      case "load_series":
+        return runPython("data_loader", ["--csv", String(a.path)]);
+      case "compare":
+        return runPython("compare", compareArgs(a));
+      case "compare_stream":
+        return this.compareStream(a, page);
+      case "cancel_compare":
+        return this.cancel();
+      case "save_report":
+      case "save_project":
+        writeFileSync(String(a.path), String(a.contents));
+        return null;
+      case "read_project":
+        return readFileSync(String(a.path), "utf8");
+      case "set_menu_enabled":
+        this.menuEnabled[String(a.group)] = Boolean(a.enabled);
+        return null;
+      case "plugin:dialog|open":
+        return this.nextOpen;
+      case "plugin:dialog|save":
+        return this.nextSave;
+      default:
+        throw new Error(`Unexpected command in E2E test: ${cmd}`);
+    }
+  }
+
+  private compareStream(a: Args, page: Page): Promise<unknown> {
+    const child = spawn(PYTHON, ["-m", "methods.compare", ...compareArgs(a), "--stream"], {
+      cwd: ROOT,
+      env: { ...process.env, PYTHONPATH: ROOT },
+      detached: true, // own process group, as in src-tauri/src/stream.rs
+    });
+    this.running = child;
+    this.streaming = true;
+    this.cancelled = false;
+    let done: unknown = null;
+    let error: string | null = null;
+    // Events are sent in order: each waits for the one before it.
+    let sending = Promise.resolve();
+    createInterface({ input: child.stdout! }).on("line", (line) => {
+      let value: Record<string, unknown>;
+      try {
+        value = JSON.parse(line);
+      } catch {
+        return;
+      }
+      if (typeof value.error === "string") error = value.error;
+      else if (value.type === "done") done = value;
+      else sending = sending.then(() => this.forward(page, value)).catch(() => undefined);
+    });
+    return new Promise((ok, fail) => {
+      child.on("close", async () => {
+        await sending;
+        this.running = null;
+        this.streaming = false;
+        if (this.cancelled) ok({ cancelled: true });
+        else if (error) fail(error);
+        else if (done) ok(done);
+        else fail("Python exited with an error");
+      });
+    });
+  }
+
+  /** Events still waiting when the run is cancelled are dropped, as after a kill. */
+  private async forward(page: Page, event: unknown): Promise<void> {
+    if (this.streamDelayMs) await new Promise((r) => setTimeout(r, this.streamDelayMs));
+    if (this.cancelled) return;
+    await page.evaluate(([e, p]) => window.__kizukiEmit(e, p), ["compare-progress", event] as const);
+  }
+
+  private cancel(): boolean {
+    if (!this.streaming) return false;
+    this.cancelled = true;
+    const pid = this.running?.pid;
+    if (pid) process.kill(-pid, "SIGKILL");
+    return true;
+  }
+
+  /** Send a menu click to the page, as the Rust side does. */
+  menu(page: Page, action: string): Promise<void> {
+    return page.evaluate((id) => window.__kizukiEmit("menu", id), action);
+  }
+
+  dispose(): void {
+    if (this.running?.pid) process.kill(-this.running.pid, "SIGKILL");
+  }
+}

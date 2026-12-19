@@ -52,3 +52,47 @@ def test_load_series_suggests_a_training_range(tmp_path: Path):
     r = s["train_range"]
     assert (r["start_percent"], r["end_percent"], r["mode"]) == (0, 30, "default")
     assert r["reason"]["ja"]
+
+
+# --- ground-truth label column (optional, used only for evaluation) -------------------------
+
+
+def test_label_column_is_ground_truth_not_a_feature(tmp_path: Path):
+    csv = _write(tmp_path / "l.csv", "timestamp,value,label\nt0,1.0,0\nt1,2.0,0\nt2,9.0,1\n")
+    s = load_series(csv)
+    assert s["feature_columns"] == ["value"]
+    assert s["values"] == [[1.0, 2.0, 9.0]]
+    assert s["ground_truth"] == {"column": "label", "labels": [0, 0, 1]}
+
+
+@pytest.mark.parametrize("name", ["Label", "is_anomaly", "anomaly", "ground_truth"])
+def test_label_column_names_are_recognised_case_insensitively(tmp_path: Path, name: str):
+    csv = _write(tmp_path / "n.csv", f"value,{name}\n1.0,0\n2.0,1\n")
+    assert load_series(csv)["ground_truth"]["labels"] == [0, 1]
+
+
+def test_boolean_labels_are_accepted(tmp_path: Path):
+    csv = _write(tmp_path / "b.csv", "value,label\n1.0,false\n2.0,true\n")
+    assert load_series(csv)["ground_truth"]["labels"] == [0, 1]
+
+
+def test_without_label_column_ground_truth_is_none(tmp_path: Path):
+    csv = _write(tmp_path / "x.csv", "value\n1\n2\n")
+    assert load_series(csv)["ground_truth"] is None
+
+
+def test_feature_matrix_never_uses_the_label_column(tmp_path: Path):
+    from methods.data_loader import load_feature_matrix
+
+    csv = _write(tmp_path / "f.csv", "value,label\n1.0,0\n2.0,1\n")
+    X, columns = load_feature_matrix(csv)
+    assert columns == ["value"]
+    assert X.tolist() == [[1.0], [2.0]]
+
+
+@pytest.mark.parametrize("values", [["0", "2"], ["0", ""], ["0", "x"]])
+def test_label_column_must_hold_only_zero_or_one(tmp_path: Path, values):
+    rows = "".join(f"{i}.0,{v}\n" for i, v in enumerate(values))
+    csv = _write(tmp_path / "e.csv", f"value,label\n{rows}")
+    with pytest.raises(ValueError, match="label"):
+        load_series(csv)

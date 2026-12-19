@@ -87,6 +87,8 @@ export interface Series {
   values: number[][];
   /** Suggested normal training range; older engines may omit it. */
   train_range?: TrainRangeSuggestion;
+  /** 0/1 labels from the CSV's label column (used only to evaluate methods); null or missing when there is none. */
+  ground_truth?: { column: string; labels: number[] } | null;
 }
 
 export interface SampleFile {

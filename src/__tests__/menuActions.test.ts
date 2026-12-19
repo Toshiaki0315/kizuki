@@ -8,6 +8,8 @@ describe("menuAction", () => {
     expect(menuAction("export-html")).toEqual({ kind: "export", report: "html" });
     expect(menuAction("export-summary")).toEqual({ kind: "export", report: "summary" });
     expect(menuAction("export-points")).toEqual({ kind: "export", report: "points" });
+    expect(menuAction("open-project")).toEqual({ kind: "openProject" });
+    expect(menuAction("save-project")).toEqual({ kind: "saveProject" });
   });
 
   it("ignores anything else", () => {

@@ -1,6 +1,7 @@
 import { localized, t } from "../i18n";
-import { effectiveThresholds, evaluateResult, isStale, type ThresholdOverrides } from "../lib/derive";
+import { effectiveThresholds, evaluateResult, isStale, scoreResult, type EvaluationSetting, type ThresholdOverrides } from "../lib/derive";
 import { minMaxDownsample } from "../lib/downsample";
+import { formatDelay, type DetectionScore } from "../lib/evaluation";
 import { formatCount, formatMs, formatNumber } from "../lib/format";
 import type { Locale, MethodMetadata, MethodResult, MethodResultOk } from "../types";
 import { COLORS } from "./charts";
@@ -55,17 +56,67 @@ export interface MatrixInput {
   active: string | null;
   locale: Locale;
   onSelect(id: string): void;
+  /** Adds detection delay, false alarms, detected periods and F1 columns. */
+  evaluation?: EvaluationSetting | null;
+}
+
+const EVAL_HEAD = ["colDelay", "colFalseAlarms", "colDetectedEvents", "colF1"] as const;
+
+type Better = "low" | "high";
+
+/** Value used to find the best row of each evaluation column (null: not comparable). */
+const EVAL_RANK: Array<[Better, (s: DetectionScore) => number | null]> = [
+  ["low", (s) => s.meanDelay],
+  ["low", (s) => s.falseAlarms],
+  ["high", (s) => (s.events ? s.detectedEvents : null)],
+  ["high", (s) => s.f1],
+];
+
+export function formatPoints(n: number, locale: Locale): string {
+  const v = n.toLocaleString("en-US");
+  return locale === "ja" ? `${v}点` : `${v} pts`;
+}
+
+function evalCells(s: DetectionScore, setting: EvaluationSetting, locale: Locale): HTMLTableCellElement[] {
+  const missed = s.events > 0 && s.detectedEvents === 0;
+  const delay =
+    s.meanDelay !== null ? formatDelay(s.meanDelay, s.delayStarts[0] ?? 0, setting.timestamps, locale) : missed ? t(locale, "missed") : "—";
+  return [
+    el("td", { class: missed ? "missed" : "", text: delay }),
+    el("td", { text: formatPoints(s.falseAlarms, locale) }),
+    el("td", { class: missed ? "missed" : "", text: s.events ? `${s.detectedEvents} / ${s.events}` : "—" }),
+    el("td", { text: s.f1 === null ? "—" : s.f1.toFixed(2) }),
+  ];
+}
+
+/** Bold the best value of each evaluation column (ties share it); needs at least two comparable rows. */
+function markBest(scored: Array<[DetectionScore, HTMLTableCellElement[]]>): void {
+  EVAL_RANK.forEach(([better, value], col) => {
+    const values = scored.map(([s]) => value(s)).filter((v): v is number => v !== null);
+    if (values.length < 2) return;
+    const best = better === "low" ? Math.min(...values) : Math.max(...values);
+    for (const [s, cells] of scored) if (value(s) === best) cells[col].classList.add("best");
+  });
 }
 
 export function buildMatrixTable(input: MatrixInput): HTMLTableElement {
-  const { results, metas, overrides, trainRatio, trainStartRatio = 0, active, locale, onSelect } = input;
+  const { results, metas, overrides, trainRatio, trainStartRatio = 0, active, locale, onSelect, evaluation } = input;
   const head = [
-    "colMethod", "colStatus", "colSeries", "colWarning", "colAnomaly", "colFit", "colScore", "colThresholds", "colTrainP99", "colAllMax",
+    "colMethod", "colStatus", "colSeries", ...(evaluation ? EVAL_HEAD : []),
+    "colWarning", "colAnomaly", "colFit", "colScore", "colThresholds", "colTrainP99", "colAllMax",
   ] as const;
+  const scored: Array<[DetectionScore, HTMLTableCellElement[]]> = [];
   const rows = results.map((r) => {
     const name = el("td", { text: methodName(r, metas, locale) });
     if (r.status === "error") {
-      return el("tr", {}, [name, el("td", { class: "error-cell", text: `${t(locale, "statusError")}: ${r.error}`, attrs: { colspan: "9" } })]);
+      const colspan = String(head.length - 1);
+      return el("tr", {}, [name, el("td", { class: "error-cell", text: `${t(locale, "statusError")}: ${r.error}`, attrs: { colspan } })]);
+    }
+    let evalTds: HTMLTableCellElement[] = [];
+    if (evaluation) {
+      const score = scoreResult(r, overrides, evaluation);
+      evalTds = evalCells(score, evaluation, locale);
+      scored.push([score, evalTds]);
     }
     const { counts } = evaluateResult(r, overrides);
     const status = isStale(r, trainRatio, trainStartRatio) ? t(locale, "statusStale") : t(locale, "statusOk");
@@ -74,6 +125,7 @@ export function buildMatrixTable(input: MatrixInput): HTMLTableElement {
       name,
       el("td", { text: status }),
       el("td", {}, [sparkline(r, overrides)]),
+      ...evalTds,
       el("td", { text: formatCount(counts.warning, locale) }),
       el("td", { text: formatCount(counts.anomaly, locale) }),
       el("td", { text: formatMs(r.metrics.fit_ms) }),
@@ -83,6 +135,7 @@ export function buildMatrixTable(input: MatrixInput): HTMLTableElement {
       el("td", { text: formatNumber(r.score_stats.all.max) }),
     ]);
   });
+  markBest(scored);
   return el("table", { class: "data-table matrix" }, [
     el("thead", {}, [el("tr", {}, head.map((k) => el("th", { text: t(locale, k) })))]),
     el("tbody", {}, rows),

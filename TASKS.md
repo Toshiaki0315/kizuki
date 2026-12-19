@@ -35,6 +35,11 @@
 - [x] 配布用 `.app` の Python 対応 (スクリプトのみ同梱し、Python 環境は `scripts/setup_python.sh` で利用者が作成。未設定時は画面で手順を案内)
 - [x] 手法スクリプトのファイル名を画面表示名 (`<手法名>.py`) に変更
 - [x] 配布用 DMG を APFS で作成 (HFS+ だと日本語ファイル名が分解され、コピー後の署名が無効になるため)
+- [x] ライセンスファイル (MIT) を追加し、`package.json` / `Cargo.toml` に記載
+- [x] 正解と比べた手法の評価 (TDD): 異常の開始位置を画面で指定、または CSV の正解ラベル列 (`label` など、0/1) を使用。検知遅れ・誤検知・検知した異常区間・F1 を比較表 (最良値を太字)・閾値パネル・レポートに表示 (`src/lib/evaluation.ts`)
+- [x] 全手法実行の進捗表示と中止 (TDD): `compare.py --stream` が手法ごとに JSON 行を出力し、Rust (`src-tauri/src/stream.rs`) がイベントで画面へ送る。中止はプロセスグループごと停止
+- [x] プロジェクトの保存と読み込み (`.kizuki`、⌘S / ⇧⌘O): 学習範囲・閾値・パラメータ・正解・実行結果を保存。CSV の形が変わっていれば結果は読み込まない (`src/lib/project.ts`)
+- [x] 画面操作の自動テスト (Playwright, `e2e/`, `make test-e2e`, CI): 本物の Python エンジンで主な操作の流れを確認
 
 ## Phase 3: DB 接続対応
 - [ ] DB接続設定 UI (macOS Keychain 連携)

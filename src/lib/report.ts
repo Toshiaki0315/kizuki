@@ -1,7 +1,8 @@
 import { localized, t, type MessageKey } from "../i18n";
 import type { Label, Locale, MethodMetadata, MethodResult, Series, Thresholds } from "../types";
-import { evaluateResult, effectiveThresholds, isStale, type ThresholdOverrides } from "./derive";
+import { evaluateResult, effectiveThresholds, isStale, scoreResult, type EvaluationSetting, type ThresholdOverrides } from "./derive";
 import { minMaxDownsample } from "./downsample";
+import { formatDelay, truthMask, type DetectionScore } from "./evaluation";
 import { METHOD_GROUPS } from "./groups";
 import { trainSplitIndex, trainStartIndex } from "./train";
 
@@ -17,6 +18,8 @@ export interface ReportInput {
   metas: Record<string, MethodMetadata>;
   overrides: ThresholdOverrides;
   generatedAt: Date;
+  /** Ground truth set in the GUI; adds the evaluation columns. */
+  evaluation?: EvaluationSetting | null;
 }
 
 export type ReportKind = "summary" | "points" | "html";
@@ -39,6 +42,8 @@ export interface ReportRow {
   highlight: string;
   params: string;
   error: string;
+  /** Evaluation against the ground truth; null without one or for failed methods. */
+  score: DetectionScore | null;
 }
 
 const BOM = "\uFEFF";
@@ -83,6 +88,7 @@ export function buildReportRows(input: ReportInput): ReportRow[] {
         maxScore: null,
         params: "",
         error: r.error,
+        score: null,
       };
     }
     return {
@@ -100,6 +106,7 @@ export function buildReportRows(input: ReportInput): ReportRow[] {
       maxScore: r.score_stats.all.max,
       params: JSON.stringify(r.params),
       error: "",
+      score: input.evaluation ? scoreResult(r, overrides, input.evaluation) : null,
     };
   });
 }
@@ -112,9 +119,46 @@ const SUMMARY_COLUMNS: MessageKey[] = [
   "colAdjusted", "colTrainP99", "colAllMax", "colHighlight", "colParams", "colError",
 ];
 
-function summaryCells(row: ReportRow, L: Locale): Cell[] {
-  const c = row.counts;
+const EVAL_COLUMNS: MessageKey[] = [
+  "colDelay", "colFalseAlarms", "colFalseAlarmRate", "colDetectedEvents", "colPrecision", "colRecall", "colF1",
+];
+
+function summaryColumns(input: ReportInput): MessageKey[] {
+  return input.evaluation ? [...SUMMARY_COLUMNS, ...EVAL_COLUMNS] : SUMMARY_COLUMNS;
+}
+
+const fixed3 = (v: number | null) => (v === null ? null : v.toFixed(3));
+
+function evalCells(s: DetectionScore | null, L: Locale): Cell[] {
+  if (!s) return EVAL_COLUMNS.map(() => null);
+  const missed = s.events > 0 && s.detectedEvents === 0;
   return [
+    s.meanDelay !== null ? Math.round(s.meanDelay * 10) / 10 : missed ? t(L, "missed") : null,
+    s.falseAlarms,
+    s.falseAlarmRate === null ? null : (s.falseAlarmRate * 100).toFixed(1),
+    s.events ? `${s.detectedEvents} / ${s.events}` : null,
+    fixed3(s.precision),
+    fixed3(s.recall),
+    fixed3(s.f1),
+  ];
+}
+
+/** How the ground truth was given, for the report and the matrix. */
+export function describeTruth(setting: EvaluationSetting, L: Locale): string {
+  const truth =
+    setting.truth.kind === "onset"
+      ? t(L, "evalTruthOnset", { i: setting.truth.index.toLocaleString("en-US") })
+      : t(L, "evalTruthCsv", { column: setting.truth.column ?? "label" });
+  return truth;
+}
+
+export function describeLevel(setting: EvaluationSetting, L: Locale): string {
+  return t(L, setting.level === "anomaly" ? "evalLevelAnomaly" : "evalLevelWarning");
+}
+
+function summaryCells(row: ReportRow, L: Locale, withEval: boolean): Cell[] {
+  const c = row.counts;
+  const base: Cell[] = [
     row.name, row.id, row.group, row.status,
     row.ok ? c.warning : null, row.ok ? c.anomaly : null, row.ok ? c.normal : null,
     row.ok ? rate(c.warning, row.total) : null, row.ok ? rate(c.anomaly, row.total) : null,
@@ -124,13 +168,15 @@ function summaryCells(row: ReportRow, L: Locale): Cell[] {
     row.ok ? t(L, row.adjusted ? "yes" : "no") : null,
     row.trainP99, row.maxScore, row.highlight, row.params, row.error,
   ];
+  return withEval ? [...base, ...evalCells(row.score, L)] : base;
 }
 
 /** One row per method, with the thresholds currently applied in the GUI. */
 export function summaryCsv(input: ReportInput): string {
   const L = input.locale;
   const rows = buildReportRows(input);
-  return BOM + toCsv([SUMMARY_COLUMNS.map((k) => t(L, k)), ...rows.map((r) => summaryCells(r, L))]);
+  const withEval = !!input.evaluation;
+  return BOM + toCsv([summaryColumns(input).map((k) => t(L, k)), ...rows.map((r) => summaryCells(r, L, withEval))]);
 }
 
 /** One row per data point: raw values plus each successful method's score and label. */
@@ -139,10 +185,12 @@ export function pointsCsv(input: ReportInput): string {
   const ok = input.results.filter((r) => r.status === "ok");
   const labels = ok.map((r) => evaluateResult(r, overrides).labels);
   const ts = series.timestamps;
+  const truth = input.evaluation ? truthMask(input.evaluation.truth, series.n_samples) : null;
   const header: Cell[] = [
     "index",
     ...(ts ? ["timestamp"] : []),
     ...series.feature_columns,
+    ...(truth ? ["truth"] : []),
     ...ok.flatMap((r) => [`${r.method_id}_score`, `${r.method_id}_label`]),
   ];
   const rows: Cell[][] = [header];
@@ -151,6 +199,7 @@ export function pointsCsv(input: ReportInput): string {
       i,
       ...(ts ? [ts[i]] : []),
       ...series.values.map((col) => col[i]),
+      ...(truth ? [truth[i] ? 1 : 0] : []),
       ...ok.flatMap((r, k) => [r.scores[i], labels[k][i]]),
     ]);
   }
@@ -274,13 +323,22 @@ export function htmlReport(input: ReportInput): string {
       a: trainStart.toLocaleString("en-US"),
       b: trainEnd.toLocaleString("en-US"),
     })],
+    ...(input.evaluation
+      ? [[t(L, "repEvaluation"), `${describeTruth(input.evaluation, L)} ・ ${t(L, "evalLevel")}: ${describeLevel(input.evaluation, L)}`]]
+      : []),
   ];
   // The method id and parameters are shown in the per-method cards instead.
-  const shown = SUMMARY_COLUMNS.map((k, i) => [k, i] as const).filter(([k]) => k !== "colId" && k !== "colParams");
+  const withEval = !!input.evaluation;
+  const shown = summaryColumns(input).map((k, i) => [k, i] as const).filter(([k]) => k !== "colId" && k !== "colParams");
   const summaryHead = shown.map(([k]) => `<th>${escapeHtml(t(L, k))}</th>`).join("");
   const summaryBody = rows
     .map((row) => {
-      const cells = summaryCells(row, L);
+      const cells = summaryCells(row, L, withEval);
+      const delay = row.score?.meanDelay;
+      // The delay reads better with its duration: "+120点 (20分0秒)".
+      if (withEval && delay !== null && delay !== undefined && row.score) {
+        cells[summaryColumns(input).indexOf("colDelay")] = formatDelay(delay, row.score.delayStarts[0] ?? 0, input.evaluation?.timestamps ?? null, L);
+      }
       const tds = shown.map(([k, i]) => {
         const v = cells[i];
         return cell(typeof v === "number" ? Number(v.toFixed(3)) : v, k === "colError" && v ? "err" : "");

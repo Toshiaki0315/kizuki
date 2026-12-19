@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 import sys
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Type
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Type
 
 import numpy as np
 
@@ -20,6 +20,8 @@ from methods.data_loader import load_feature_matrix
 from methods.registry import discover_methods
 
 Registry = Mapping[str, Type[AnomalyDetectorBase]]
+#: Receives {"type": "start" | "result", "method_id", "index", "total"[, "result"]} per method.
+EventSink = Callable[[Dict[str, Any]], None]
 
 
 def _score_stats(scores: np.ndarray) -> Dict[str, float]:
@@ -91,10 +93,12 @@ def compare_methods(
     include_series: bool = True,
     registry: Optional[Registry] = None,
     train_start_ratio: float = 0.0,
+    on_event: Optional[EventSink] = None,
 ) -> Dict[str, Any]:
     """Fit every requested method on the same normal training range of X and collect results.
 
     A method that raises is reported with status "error" and does not stop the others.
+    `on_event` is told when each method starts and finishes, so a caller can show progress.
     """
     reg = registry if registry is not None else discover_methods()
     ids = _resolve_method_ids(method_ids, reg)
@@ -104,10 +108,14 @@ def compare_methods(
     if X_arr.ndim == 1:
         X_arr = X_arr.reshape(-1, 1)
 
-    results = [
-        _run_one(reg[mid], X_arr, train_ratio, train_start_ratio, params_by_method.get(mid), include_series)
-        for mid in ids
-    ]
+    notify = on_event or (lambda _event: None)
+    results = []
+    for index, mid in enumerate(ids):
+        step = {"method_id": mid, "index": index, "total": len(ids)}
+        notify({"type": "start", **step})
+        result = _run_one(reg[mid], X_arr, train_ratio, train_start_ratio, params_by_method.get(mid), include_series)
+        results.append(result)
+        notify({"type": "result", **step, "result": result})
     n_samples = len(X_arr)
     end = train_split_index(n_samples, train_ratio)
     return {
@@ -131,10 +139,15 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
         "--params", default="{}", help='JSON object of per-method params, e.g. {"knn": {"n_neighbors": 5}}'
     )
     parser.add_argument("--no-series", action="store_true", help="Omit per-point scores and labels")
+    parser.add_argument(
+        "--stream",
+        action="store_true",
+        help="Print one JSON line per method event (start/result), then a 'done' line without the results",
+    )
     return parser.parse_args(argv)
 
 
-def _run(args: argparse.Namespace) -> Dict[str, Any]:
+def _run(args: argparse.Namespace, on_event: Optional[EventSink] = None) -> Dict[str, Any]:
     validate_train_ratio(args.train_ratio)
     validate_train_start(args.train_start, args.train_ratio)
     params = parse_json_object(args.params, "--params")
@@ -147,6 +160,7 @@ def _run(args: argparse.Namespace) -> Dict[str, Any]:
         train_start_ratio=args.train_start,
         params_by_method=params,
         include_series=not args.no_series,
+        on_event=on_event,
     )
     result["feature_columns"] = columns
     return result
@@ -154,7 +168,13 @@ def _run(args: argparse.Namespace) -> Dict[str, Any]:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
-        emit_json(_run(_parse_args(argv)))
+        args = _parse_args(argv)
+        if args.stream:
+            summary = _run(args, on_event=emit_json)
+            summary.pop("results")
+            emit_json({"type": "done", **summary})
+        else:
+            emit_json(_run(args))
     except (OSError, ValueError) as exc:  # CliError is a ValueError
         return emit_error(str(exc))
     return 0

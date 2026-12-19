@@ -20,8 +20,8 @@ export interface ThresholdPanelHandlers {
 
 export interface ThresholdPanel {
   root: HTMLElement;
-  /** Refresh the values and detection counts after a threshold change. */
-  update(thr: Thresholds, counts: { warning: number; anomaly: number }): void;
+  /** Refresh the values, detection counts and (when a ground truth is set) the evaluation line. */
+  update(thr: Thresholds, counts: { warning: number; anomaly: number }, evaluation?: string | null): void;
 }
 
 interface Control {
@@ -70,11 +70,13 @@ export function buildThresholdPanel(state: ThresholdPanelState, handlers: Thresh
   const update = el("button", { class: "btn small", text: t(L, "update"), on: { click: () => handlers.onUpdateParams(params) } });
   const reset = el("button", { class: "btn small ghost", text: t(L, "resetThresholds"), on: { click: () => handlers.onReset() } });
   update.disabled = reset.disabled = !r;
+  const evalLine = el("div", { class: "small thr-eval hidden" });
   const root = el("div", { class: `card threshold-card${r ? "" : " disabled"}` }, [
     el("div", { class: "panel-title", text: t(L, "thresholdPanel") }),
     el("div", { class: "muted small", text: r ? t(L, "thresholdTarget", { name: state.methodName ?? r.method_id }) : t(L, "thresholdDisabled") }),
     warning.root,
     anomaly.root,
+    evalLine,
     el("div", { class: "params" }, [
       el("div", { class: "muted small", text: t(L, "hyperparams") }),
       ...params.map((input) => el("label", { class: "param-row small" }, [el("span", { text: input.name }), input])),
@@ -83,9 +85,11 @@ export function buildThresholdPanel(state: ThresholdPanelState, handlers: Thresh
   ]);
   return {
     root,
-    update(thr, counts) {
+    update(thr, counts, evaluation) {
       warning.update(thr, counts.warning);
       anomaly.update(thr, counts.anomaly);
+      evalLine.textContent = evaluation ?? "";
+      evalLine.classList.toggle("hidden", !evaluation);
     },
   };
 }

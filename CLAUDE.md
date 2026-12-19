@@ -28,6 +28,7 @@
 4. **Build Commands**:
    - `make setup-py` — Create `.venv` and install Python dependencies.
    - `make test-py` — Run pytest with coverage.
+   - `make test-e2e` — Run the Playwright GUI tests (frontend in Chrome + real Python engine).
    - `make dev` — Run Tauri v2 dev app.
    - `make app` / `make dmg` — Build macOS bundle with ad-hoc signing.
 

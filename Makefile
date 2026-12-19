@@ -1,4 +1,4 @@
-.PHONY: dev app dmg test test-py test-ts test-rs lint setup setup-py setup-js check-licenses clean-bundle
+.PHONY: dev app dmg test test-py test-ts test-rs test-e2e lint setup setup-py setup-js check-licenses clean-bundle
 
 BUNDLE_DIR := src-tauri/target/release/bundle
 VERSION := $(shell sed -n 's/^  "version": "\(.*\)",$$/\1/p' src-tauri/tauri.conf.json)
@@ -42,6 +42,10 @@ test-ts:
 
 test-rs:
 	cd src-tauri && cargo test
+
+# GUI tests: the frontend in Chrome with the real Python engine (needs make setup-py; see e2e/).
+test-e2e: setup-js
+	npm run test:e2e
 
 test: test-py test-ts test-rs
 

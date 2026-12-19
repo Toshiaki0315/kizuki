@@ -1,13 +1,16 @@
 mod menu;
+mod project;
 mod python_bridge;
 mod report;
 mod samples;
+mod stream;
 
 use std::path::Path;
+use std::sync::Arc;
 
 use python_bridge::{compare_args, BridgeConfig, Locations, PythonStatus};
 use samples::SampleFile;
-use serde_json::Value;
+use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 /// Window title: only the app name and its version (from `tauri.conf.json`).
@@ -82,20 +85,70 @@ async fn compare(
     .await
 }
 
+/// Like `compare`, but reports each method as it starts and finishes (`compare-progress` events)
+/// and can be stopped with `cancel_compare`. Returns the summary, or `{"cancelled": true}`.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn compare_stream(
+    app: AppHandle,
+    locations: State<'_, Locations>,
+    job: State<'_, Arc<stream::Job>>,
+    path: String,
+    method_ids: Vec<String>,
+    train_start: f64,
+    train_ratio: f64,
+    params: Value,
+) -> Result<Value, String> {
+    let mut args = compare_args(&path, &method_ids, train_start, train_ratio, &params);
+    args.push("--stream".into());
+    let cmd = bridge(&locations).command("compare", &args);
+    let job = Arc::clone(job.inner());
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
+        job.run(cmd, |event| {
+            let _ = app.emit(stream::PROGRESS_EVENT, event);
+        })
+    })
+    .await
+    .map_err(|e| format!("Python task failed: {e}"))??;
+    Ok(match outcome {
+        stream::Outcome::Done(summary) => summary,
+        stream::Outcome::Cancelled => json!({ "cancelled": true }),
+    })
+}
+
+/// Stop the comparison started by `compare_stream`; false when none is running.
+#[tauri::command]
+fn cancel_compare(job: State<'_, Arc<stream::Job>>) -> bool {
+    job.cancel()
+}
+
 #[tauri::command]
 fn save_report(path: String, contents: String) -> Result<(), String> {
     report::save_report(Path::new(&path), &contents)
 }
 
 #[tauri::command]
-fn set_export_menu_enabled(app: AppHandle, enabled: bool) -> Result<(), String> {
-    menu::set_export_enabled(&app, enabled).map_err(|e| e.to_string())
+fn save_project(path: String, contents: String) -> Result<(), String> {
+    project::save_project(Path::new(&path), &contents)
+}
+
+#[tauri::command]
+fn read_project(path: String) -> Result<String, String> {
+    project::read_project(Path::new(&path))
+}
+
+/// Enable or disable a group of menu items: "export" (needs results) or "project" (needs data).
+#[tauri::command]
+fn set_menu_enabled(app: AppHandle, group: String, enabled: bool) -> Result<(), String> {
+    let group = menu::Group::parse(&group).ok_or_else(|| format!("Unknown menu group: {group}"))?;
+    menu::set_group_enabled(&app, group, enabled).map_err(|e| e.to_string())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .manage(Arc::new(stream::Job::default()))
         .menu(menu::build)
         .on_menu_event(|app, event| {
             if let Some(action) = menu::action_for_id(event.id().as_ref()) {
@@ -121,8 +174,12 @@ pub fn run() {
             list_samples,
             load_series,
             compare,
+            compare_stream,
+            cancel_compare,
             save_report,
-            set_export_menu_enabled
+            save_project,
+            read_project,
+            set_menu_enabled
         ])
         .run(tauri::generate_context!())
         .expect("error while running Kizuki");

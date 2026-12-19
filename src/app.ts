@@ -5,15 +5,20 @@ import {
   evaluateResult,
   isStale,
   pickDefaultSample,
+  scoreResult,
+  type EvaluationSetting,
   type ThresholdOverrides,
 } from "./lib/derive";
+import { formatDelay, truthSegments, type DetectLevel } from "./lib/evaluation";
+import { applyEvent, startProgress, type Progress } from "./lib/progress";
+import { buildProject, candidatePaths, defaultProjectName, matchesSeries, parseProject, type TrainMode } from "./lib/project";
 import { groupMethods } from "./lib/groups";
 import { menuAction } from "./lib/menuActions";
 import { coerceParam } from "./lib/params";
 import { labelSegments, mergeSegments } from "./lib/segments";
 import { createStore } from "./lib/store";
 import { MIN_VIEW_POINTS, panView, sameView, zoomView, type ViewRange } from "./lib/viewRange";
-import { defaultReportName, htmlReport, pointsCsv, summaryCsv, type ReportInput, type ReportKind } from "./lib/report";
+import { defaultReportName, describeLevel, describeTruth, htmlReport, pointsCsv, summaryCsv, type ReportInput, type ReportKind } from "./lib/report";
 import { adjustTrainPercents, percentToRatio, startToRatio, suggestedPercents, trainIndices, type TrainPercents } from "./lib/train";
 import type { Locale, MethodMetadata, MethodResult, MethodResultOk, PythonStatus, SampleFile, Series, Thresholds } from "./types";
 import { createScoreChart, createSignalChart, type ScoreChart, type ScoreOverlay, type SignalChart, type ViewSync } from "./ui/charts";
@@ -23,14 +28,15 @@ import { buildMatrixTable } from "./ui/matrix";
 import { buildMethodPicker } from "./ui/methodPicker";
 import { buildSourceBar, type DataSource } from "./ui/sourceBar";
 import { buildExportPanel } from "./ui/exportPanel";
+import { buildProgressPanel } from "./ui/progressPanel";
+import { buildProjectPanel } from "./ui/projectPanel";
+import { buildTruthPanel, type TruthPanel } from "./ui/truthPanel";
 import { buildSettingsDialog } from "./ui/settingsDialog";
 import { buildThresholdPanel, type ThresholdPanel } from "./ui/thresholdPanel";
 import { loadLocale, saveLocale } from "./lib/prefs";
 import { buildSetupPanel } from "./ui/setupGuide";
 
 type Tab = "signal" | "matrix" | "guide";
-/** auto/default: as suggested by the engine on CSV load; manual: edited by the user. */
-type TrainMode = "auto" | "default" | "manual";
 
 const DEFAULT_TRAIN: TrainPercents = { start: 0, end: 30 };
 
@@ -43,6 +49,7 @@ interface AppState {
   /** Only "csv" works for now; the others are planned. */
   source: DataSource;
   train: TrainPercents;
+  /** auto/default: as suggested by the engine on CSV load; manual: edited by the user. */
   trainMode: TrainMode;
   /** x range shown in both charts; null = the whole series. */
   view: ViewRange | null;
@@ -50,6 +57,11 @@ interface AppState {
   params: Record<string, Record<string, unknown>>;
   active: string | null;
   overrides: ThresholdOverrides;
+  /** Ground truth set by the user: anomalous from this point on (ignored when the CSV has labels). */
+  truthOnset: number | null;
+  evalLevel: DetectLevel;
+  /** "Run all methods" in progress. */
+  progress: Progress | null;
   tab: Tab;
   settingsOpen: boolean;
   busy: string | null;
@@ -73,6 +85,9 @@ const store = createStore<AppState>({
   params: {},
   active: null,
   overrides: {},
+  truthOnset: null,
+  evalLevel: "warning",
+  progress: null,
   tab: "signal",
   settingsOpen: false,
   busy: null,
@@ -104,6 +119,21 @@ function activeResult(s: AppState): MethodResultOk | null {
   return r?.status === "ok" ? r : null;
 }
 
+/** The ground truth the methods are evaluated against: the CSV's labels, else the user's onset. */
+function evaluationSetting(s: AppState): EvaluationSetting | null {
+  const timestamps = s.series?.timestamps ?? null;
+  const gt = s.series?.ground_truth;
+  if (gt) return { truth: { kind: "labels", labels: gt.labels, column: gt.column }, level: s.evalLevel, timestamps };
+  if (s.truthOnset !== null && s.series) return { truth: { kind: "onset", index: s.truthOnset }, level: s.evalLevel, timestamps };
+  return null;
+}
+
+/** Where the onset starts when switched on: the change found on loading, else the middle. */
+function defaultOnset(series: Series | null): number {
+  const n = series?.n_samples ?? 0;
+  return series?.train_range?.change_index ?? Math.floor(n / 2);
+}
+
 async function withBusy(message: string, task: () => Promise<void>): Promise<void> {
   store.set({ busy: message, error: null, info: null });
   try {
@@ -120,7 +150,7 @@ async function withBusy(message: string, task: () => Promise<void>): Promise<voi
 async function loadCsv(path: string): Promise<void> {
   await withBusy(t(store.get().locale, "loadingData"), async () => {
     const series = await api.loadSeries(path);
-    store.set({ csvPath: path, series, results: {}, overrides: {}, view: null, ...suggestedTrain(series) });
+    store.set({ csvPath: path, series, results: {}, overrides: {}, view: null, truthOnset: null, ...suggestedTrain(series) });
   });
 }
 
@@ -153,6 +183,8 @@ function chooseSource(source: DataSource): void {
 function onMenu(id: unknown): void {
   const action = menuAction(id);
   if (action?.kind === "open") void openCsv();
+  else if (action?.kind === "openProject") void openProject();
+  else if (action?.kind === "saveProject") void saveProject();
   else if (action?.kind === "settings") store.set({ settingsOpen: true });
   else if (action?.kind === "export") void exportReport(action.report);
 }
@@ -177,8 +209,7 @@ async function runCompare(ids: string[]): Promise<void> {
   const s = store.get();
   if (!s.csvPath || ids.length === 0) return;
   await withBusy(t(s.locale, "running", { n: ids.length }), async () => {
-    const params = Object.fromEntries(ids.filter((id) => s.params[id]).map((id) => [id, s.params[id]]));
-    const out = await api.compare(s.csvPath as string, ids, ratio(s), params, startRatio(s));
+    const out = await api.compare(s.csvPath as string, ids, ratio(s), paramsFor(s, ids), startRatio(s));
     const cur = store.get();
     const results = { ...cur.results, ...Object.fromEntries(out.results.map((r) => [r.method_id, r])) };
     const overrides = Object.fromEntries(Object.entries(cur.overrides).filter(([id]) => !ids.includes(id)));
@@ -186,9 +217,42 @@ async function runCompare(ids: string[]): Promise<void> {
   });
 }
 
-/** Comparison matrix: run every method on the same data and training range. */
-function runAll(): Promise<void> {
-  return runCompare(methodOrder(store.get()));
+const paramsFor = (s: AppState, ids: string[]) => Object.fromEntries(ids.filter((id) => s.params[id]).map((id) => [id, s.params[id]]));
+
+/**
+ * Comparison matrix: run every method on the same data and training range, one after another.
+ * Each result shows up as soon as it is ready, and the run can be cancelled.
+ */
+async function runAll(): Promise<void> {
+  const s = store.get();
+  const ids = methodOrder(s);
+  if (!s.csvPath || ids.length === 0 || s.busy) return;
+  const L = s.locale;
+  const results = Object.fromEntries(Object.entries(s.results).filter(([id]) => !ids.includes(id)));
+  const overrides = Object.fromEntries(Object.entries(s.overrides).filter(([id]) => !ids.includes(id)));
+  store.set({ busy: t(L, "running", { n: ids.length }), error: null, info: null, progress: startProgress(ids.length), results, overrides });
+  try {
+    const out = await api.compareStream(s.csvPath, ids, ratio(s), paramsFor(s, ids), startRatio(s), (e) => {
+      const cur = store.get();
+      const progress = cur.progress ? applyEvent(cur.progress, e) : null;
+      if (e.type === "start") return store.set({ progress });
+      store.set({ progress, results: { ...cur.results, [e.method_id]: e.result }, active: cur.active ?? e.method_id });
+    });
+    if ("cancelled" in out) {
+      store.set({ info: t(L, "cancelled", { done: store.get().progress?.done ?? 0, total: ids.length }) });
+    }
+  } catch (e) {
+    store.set({ error: String(e) });
+  } finally {
+    store.set({ busy: null, progress: null });
+  }
+}
+
+function cancelRun(): void {
+  const p = store.get().progress;
+  if (!p || p.cancelling) return;
+  store.set({ progress: { ...p, cancelling: true } });
+  api.cancelCompare().catch((e) => store.set({ error: String(e) }));
 }
 
 /** Signal tab: run the chosen method. */
@@ -247,6 +311,7 @@ async function exportReport(kind: ReportKind): Promise<void> {
     metas: metasById(s),
     overrides: s.overrides,
     generatedAt: now,
+    evaluation: evaluationSetting(s),
   };
   const build = { summary: summaryCsv, points: pointsCsv, html: htmlReport }[kind];
   try {
@@ -259,6 +324,81 @@ async function exportReport(kind: ReportKind): Promise<void> {
   }
 }
 
+async function saveProject(): Promise<void> {
+  const s = store.get();
+  if (!s.csvPath || !s.series || s.busy) return;
+  const L = s.locale;
+  try {
+    const path = await api.pickProjectSavePath(defaultProjectName(s.csvPath), t(L, "projectFilter"));
+    if (!path) return;
+    const project = buildProject({
+      csvPath: s.csvPath,
+      series: s.series,
+      train: s.train,
+      trainMode: s.trainMode,
+      truthOnset: s.truthOnset,
+      evalLevel: s.evalLevel,
+      active: s.active,
+      params: s.params,
+      overrides: s.overrides,
+      results: s.results,
+      savedAt: new Date(),
+    });
+    await api.saveProject(path, JSON.stringify(project));
+    store.set({ info: t(L, "saved", { path }), error: null });
+  } catch (e) {
+    store.set({ error: String(e) });
+  }
+}
+
+async function openProject(): Promise<void> {
+  const s = store.get();
+  if (s.busy || !s.python?.ready) return;
+  const L = s.locale;
+  const path = await api.pickProject(t(L, "projectFilter")).catch((e) => {
+    store.set({ error: String(e) });
+    return null;
+  });
+  if (!path) return;
+  await withBusy(t(L, "loadingProject"), async () => {
+    const text = await api.readProject(path);
+    let project;
+    try {
+      project = parseProject(text);
+    } catch (e) {
+      throw new Error(t(L, "projectInvalid", { reason: e instanceof Error ? e.message : String(e) }));
+    }
+    let loaded: { csvPath: string; series: Series } | null = null;
+    for (const candidate of candidatePaths(project, store.get().samples)) {
+      try {
+        loaded = { csvPath: candidate, series: await api.loadSeries(candidate) };
+        break;
+      } catch {
+        // Not there (or unreadable): try the next place.
+      }
+    }
+    if (!loaded) throw new Error(t(L, "projectCsvMissing", { path: project.data.path }));
+    const { series } = loaded;
+    const fits = matchesSeries(project, series);
+    const onset = project.truth.onset;
+    const known = (id: string | null) => !!id && store.get().methods.some((m) => m.id === id);
+    store.set({
+      ...loaded,
+      source: "csv",
+      view: null,
+      train: { start: project.train.start, end: project.train.end },
+      trainMode: project.train.mode,
+      truthOnset: onset !== null && onset < series.n_samples ? onset : null,
+      evalLevel: project.eval_level,
+      params: project.params,
+      results: fits ? project.results : {},
+      overrides: fits ? project.overrides : {},
+      active: known(project.active) ? project.active : store.get().active,
+      info: fits ? t(L, "projectOpened", { name: fileName(path) }) : t(L, "projectDataChanged"),
+    });
+  });
+}
+
 // --- layout -------------------------------------------------------------------
 
 const root = document.getElementById("app") as HTMLElement;
@@ -269,6 +409,8 @@ const ui = {
   sourceHost: el("div", { class: "source-host" }),
   settingsBtn: el("button", { class: "btn icon-btn", text: "⚙\uFE0E" }),
   exportHost: el("div", { class: "export-host" }),
+  truthHost: el("div", { class: "truth-host" }),
+  projectHost: el("div", { class: "project-host" }),
   dialogHost: el("div", { class: "dialog-host" }),
   sidebarTitle: el("h2", { class: "sidebar-title" }),
   trainTitle: el("div", { class: "train-title" }),
@@ -352,8 +494,10 @@ function buildLayout(): void {
       ui.trainReason,
       ui.trainReset,
     ]),
+    ui.truthHost,
     ui.thresholdHost,
     ui.exportHost,
+    ui.projectHost,
   ]);
 
   ui.signalTab.append(
@@ -375,12 +519,21 @@ function buildLayout(): void {
 
 let signalChart: SignalChart | null = null;
 let scoreChart: ScoreChart | null = null;
-const signalOverlay = { trainStart: 0, trainEnd: 0, trainLabel: "", segments: [] as ReturnType<typeof labelSegments> };
+const signalOverlay = {
+  trainStart: 0,
+  trainEnd: 0,
+  trainLabel: "",
+  segments: [] as ReturnType<typeof labelSegments>,
+  truth: [] as ReturnType<typeof truthSegments>,
+  truthLabel: "",
+};
 const scoreOverlay: ScoreOverlay = {
   trainStart: 0,
   trainEnd: 0,
   trainLabel: "",
   segments: [],
+  truth: [],
+  truthLabel: "",
   thresholds: { warning_threshold: 0, anomaly_threshold: 0 },
   warningLabel: (v) => v,
   anomalyLabel: (v) => v,
@@ -415,7 +568,14 @@ function renderHeader(s: AppState): void {
   }
   ui.sampleSelect.disabled = s.source !== "csv" || !!s.busy;
   const canExport = !s.busy && !!s.series && orderedResults(s).length > 0;
-  if (changed("exportMenuEnabled", [canExport])) void api.setExportMenuEnabled(canExport).catch(() => undefined);
+  const canSave = !s.busy && !!s.series;
+  if (changed("exportMenuEnabled", [canExport])) void api.setMenuEnabled("export", canExport).catch(() => undefined);
+  if (changed("projectMenuEnabled", [canSave])) void api.setMenuEnabled("project", canSave).catch(() => undefined);
+  const canOpen = !s.busy && ready;
+  if (changed("projectPanel", [canOpen, canSave, L])) {
+    clear(ui.projectHost);
+    ui.projectHost.append(buildProjectPanel({ locale: L, canOpen, canSave }, { onOpen: () => void openProject(), onSave: () => void saveProject() }));
+  }
   if (changed("exportPanel", [canExport, L])) {
     clear(ui.exportHost);
     ui.exportHost.append(buildExportPanel({ locale: L, enabled: canExport }, { onExport: (kind) => void exportReport(kind) }));
@@ -443,6 +603,24 @@ function renderSidebar(s: AppState): void {
   const L = s.locale;
   ui.sidebarTitle.textContent = t(L, "sidebarTitle");
   renderTrainCard(s);
+  renderTruthPanel(s);
+}
+
+let truthPanel: TruthPanel | null = null;
+
+function renderTruthPanel(s: AppState): void {
+  const n = s.series?.n_samples ?? 0;
+  const csvTruth = s.series?.ground_truth ?? null;
+  const { end: trainEnd } = trainRange(s);
+  if (changed("truthPanel", [s.locale, s.series, s.truthOnset === null, s.evalLevel])) {
+    truthPanel = buildTruthPanel(
+      { locale: s.locale, n, timestamps: s.series?.timestamps ?? null, csvTruth, onset: s.truthOnset, defaultOnset: defaultOnset(s.series), level: s.evalLevel, trainEnd },
+      { onOnset: (truthOnset) => store.set({ truthOnset }), onLevel: (evalLevel) => store.set({ evalLevel }) },
+    );
+    clear(ui.truthHost);
+    ui.truthHost.append(truthPanel.root);
+  }
+  truthPanel?.update(s.truthOnset, trainEnd);
 }
 
 const MODE_KEY = { auto: "trainModeAuto", default: "trainModeDefault", manual: "trainModeManual" } as const;
@@ -558,6 +736,10 @@ function renderSignal(s: AppState): void {
   // Merge nearby flags so the background shows regions instead of thin stripes.
   const maxGap = Math.max(3, Math.round(n * 0.003));
   signalOverlay.segments = evaluation ? mergeSegments(labelSegments(evaluation.labels), maxGap) : [];
+  const setting = evaluationSetting(s);
+  const truth = setting ? truthSegments(setting.truth, n) : [];
+  signalOverlay.truth = scoreOverlay.truth = truth;
+  signalOverlay.truthLabel = scoreOverlay.truthLabel = t(L, "truthMarker");
 
   if (changed("signalChart", [series, L])) {
     signalChart?.destroy();
@@ -611,6 +793,8 @@ function renderScore(s: AppState, r: MethodResultOk | null): void {
     else ui.scoreChart.append(el("div", { class: "placeholder", text: t(L, "scorePlaceholder") }));
   } else if (scoreChart && changed("scoreThr", [scoreOverlay.thresholds])) {
     scoreChart.redraw();
+  } else if (scoreChart && changed("scoreTruth", [s.truthOnset, s.series])) {
+    scoreChart.repaint();
   }
   renderThresholdPanel(s, r);
   renderZoomBar(s);
@@ -659,11 +843,24 @@ function renderThresholdPanel(s: AppState, r: MethodResultOk | null): void {
     ui.thresholdHost.append(thresholdPanel.root);
   }
   if (!r || !thresholdPanel) return;
-  thresholdPanel.update(effectiveThresholds(r, s.overrides), evaluateResult(r, s.overrides).counts);
+  thresholdPanel.update(effectiveThresholds(r, s.overrides), evaluateResult(r, s.overrides).counts, evaluationText(s, r));
+}
+
+/** One line on how the shown method does against the ground truth; null without one. */
+function evaluationText(s: AppState, r: MethodResultOk): string | null {
+  const setting = evaluationSetting(s);
+  if (!setting) return null;
+  const L = s.locale;
+  const score = scoreResult(r, s.overrides, setting);
+  if (score.events === 0) return null;
+  const fa = score.falseAlarms.toLocaleString("en-US");
+  if (score.meanDelay === null) return t(L, "evalSummaryMissed", { fa });
+  const delay = formatDelay(score.meanDelay, score.delayStarts[0] ?? 0, setting.timestamps, L);
+  return t(L, "evalSummary", { delay, fa, f1: score.f1 === null ? "—" : score.f1.toFixed(2) });
 }
 
 function renderMatrix(s: AppState): void {
-  const deps = [s.results, s.overrides, s.active, s.methods, s.locale, s.train, s.busy, s.csvPath];
+  const deps = [s.results, s.overrides, s.active, s.methods, s.locale, s.train, s.busy, s.csvPath, s.progress, s.truthOnset, s.evalLevel, s.series];
   if (s.tab !== "matrix" || !changed("matrix", deps)) return;
   const L = s.locale;
   const results = orderedResults(s);
@@ -675,6 +872,8 @@ function renderMatrix(s: AppState): void {
   runAllBtn.disabled = !!s.busy || !s.csvPath || s.methods.length === 0;
   const exportBtn = el("button", { class: "btn", text: t(L, "exportHtmlButton"), on: { click: () => void exportReport("html") } });
   exportBtn.disabled = !!s.busy || results.length === 0;
+  const evaluation = evaluationSetting(s);
+  const nameOf = (id: string) => localized(metasById(s)[id]?.name ?? { ja: id, en: id }, L);
   clear(ui.matrixTab);
   ui.matrixTab.append(
     el("div", { class: "card" }, [
@@ -682,6 +881,10 @@ function renderMatrix(s: AppState): void {
         el("div", { class: "panel-title", text: t(L, "matrixTitle") }),
         el("div", { class: "row" }, [runAllBtn, exportBtn]),
       ]),
+      s.progress ? buildProgressPanel(s.progress, L, nameOf, cancelRun) : null,
+      evaluation && results.length
+        ? el("p", { class: "muted small eval-note", text: t(L, "matrixEvalNote", { truth: describeTruth(evaluation, L), level: describeLevel(evaluation, L) }) })
+        : null,
       results.length
         ? buildMatrixTable({
             results,
@@ -692,6 +895,7 @@ function renderMatrix(s: AppState): void {
             active: s.active,
             locale: L,
             onSelect: (id) => store.set({ active: id, tab: "signal" }),
+            evaluation,
           })
         : el("p", { class: "muted", text: t(L, "matrixEmpty") }),
     ]),

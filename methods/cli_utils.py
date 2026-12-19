@@ -11,7 +11,8 @@ class CliError(ValueError):
 
 
 def emit_json(payload: Any) -> None:
-    print(json.dumps(payload, ensure_ascii=False, allow_nan=False))
+    # Flushed at once: in --stream mode the GUI reads each line as soon as it is written.
+    print(json.dumps(payload, ensure_ascii=False, allow_nan=False), flush=True)
 
 
 def emit_error(message: str) -> int:

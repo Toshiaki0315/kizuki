@@ -14,9 +14,12 @@ Kizuki is a local-first desktop tool for factory predictive maintenance PoCs and
     - 範囲の長さは10〜50%。変化が見つからなければ既定の30%。推定の根拠を画面に表示
   - スライダー/数値で開始・終了を手動変更でき、「自動推定に戻す」でいつでも推定値に戻せる
   - 予兆閾値 (Warning) / 異常閾値 (Anomaly) を学習スコア分布から自動算出後に手動変更して影響を即時確認
+- **正解と比べた評価 (任意)**: 異常の開始位置を指定するか、CSV に正解ラベル列 (`label` など) を入れると、各手法の検知遅れ・誤検知・見逃し・F1 を比較表に表示
+- **全手法の一括実行**: 進み具合を表示し、途中で中止できる。結果は終わった手法から順に表に出る
+- **プロジェクトの保存 (`.kizuki`)**: 学習範囲・閾値・パラメータ・正解・実行結果を保存し、あとで開いて続きから作業できる
 - **30種類のサンプルデータ** (`samples/`): `機器名-取得データ種別.csv` 形式、各10,000点（先頭30%=正常、後半=劣化・異常パターン）
 - **段階的データ接続ロードマップ**: CSV一括読み込み → DB接続 (PostgreSQL / TimescaleDB / SQLite / MySQL) → リアルタイム取得
-- **TDD & 高カバレッジ**: pytest / Vitest / cargo test
+- **TDD & 高カバレッジ**: pytest / Vitest / cargo test、画面操作は Playwright で自動テスト
 
 ## ダウンロードとインストール / Download & Install
 ビルド済みのアプリは [GitHub Releases](https://github.com/Toshiaki0315/kizuki/releases/latest) からダウンロードできます。開発環境は不要です。
@@ -43,7 +46,7 @@ Kizuki is a local-first desktop tool for factory predictive maintenance PoCs and
 | 場所 | 内容 |
 | --- | --- |
 | 上部バー | データ取得方法、「CSVを開く…」、サンプルCSVの選択、設定 (歯車ボタン) |
-| 左側 | 正常学習範囲の設定、閾値とハイパーパラメータの調整、レポート出力 |
+| 左側 | 正常学習範囲の設定、評価用の正解 (任意)、閾値とハイパーパラメータの調整、レポート出力、プロジェクトの保存と読み込み |
 | 波形・スコア分析タブ | センサーデータのグラフと、選んだ1手法の異常スコアのグラフ |
 | 手法比較マトリクスタブ | 全手法を同じデータ・同じ学習範囲で実行した比較表 |
 | 教育・手法解説タブ | 全20手法の概要・アルゴリズム・メリット・デメリット |
@@ -58,6 +61,7 @@ Kizuki is a local-first desktop tool for factory predictive maintenance PoCs and
      2026-12-01 00:00:00,1.1366
      2026-12-01 00:00:10,1.2197
      ```
+   - 正解が分かっているデータでは、`label` / `is_anomaly` / `anomaly` / `ground_truth` という名前の列に 0 (正常) か 1 (異常) を入れておくと、評価の正解として使います (特徴量には使いません)。
 2. **正常学習範囲を確認する** (左側の「正常データ学習範囲の設定」)
    - 教師なし学習なので、「この区間は正常」とみなす範囲だけでモデルを学習します。グラフの緑の帯がその範囲です。
    - CSV を読み込むと自動で推定され、「自動推定」の印と推定の根拠が表示されます。変化が見つからないときは「既定値」(先頭30%) になります。
@@ -72,16 +76,32 @@ Kizuki is a local-first desktop tool for factory predictive maintenance PoCs and
    - スライダーや数値で動かすと、再学習なしで判定と検知数がすぐに変わります。「自動値に戻す」で元に戻ります。
    - ハイパーパラメータを変えたときは「再計算 (Update)」で、その手法だけを再実行します。
    - 異常スコアが表示されていないときは、このパネルは操作できません。
-5. **全手法を比較する** (手法比較マトリクスタブ)
-   - 「▶ すべての手法を実行」で20手法をまとめて実行し、予兆・異常の件数、学習・推論時間、自動閾値、スコア推移などを1つの表で比べられます。
+5. **正解と比べて評価する** (左側の「評価用の正解 (任意)」)
+   - 「異常の開始位置を指定する」にチェックを入れ、異常が始まる点を数値かスライダーで指定します。最初は読み込み時に見つかった変化の位置が入ります。グラフには紫の線と帯で表示されます。
+   - CSV に正解ラベル列があるときは、その列を自動で使います。
+   - 開始位置より前 (正常学習範囲を除く) を正常、以降を異常として、次の値を計算します。正常学習範囲はモデルが学習に使ったので、評価には含めません。
+     - **検知遅れ**: 異常が始まってから最初に検知するまでの点数 (時刻があれば時間も)。一度も検知しなければ「見逃し」
+     - **誤検知**: 正常な点を検知してしまった数
+     - **検知した異常区間**: 異常区間のうち検知できた数 (CSV の正解ラベルでは区間が複数のこともあります)
+     - **F1**: 点ごとの適合率と検知率 (再現率) の調和平均。1 に近いほど良い
+   - 「検知とみなす判定」で、予兆以上を検知とするか、異常だけを検知とするかを選べます。
+   - 閾値を動かすと評価もすぐに変わります。表示中の手法の評価は閾値パネルにも出ます。
+6. **全手法を比較する** (手法比較マトリクスタブ)
+   - 「▶ すべての手法を実行」で20手法を順に実行し、予兆・異常の件数、学習・推論時間、自動閾値、スコア推移などを1つの表で比べられます。
+   - 実行中は進み具合 (何手法が終わったか、実行中の手法) が表示され、終わった手法から表に出ます。「中止」で途中でやめられ、それまでの結果は残ります。
+   - 正解を指定していると、検知遅れ・誤検知・検知した異常区間・F1 の列が加わり、各列で最も良い値が太字になります。
    - 行をクリックすると、その手法を波形・スコア分析タブで表示します。
-6. **手法を学ぶ** (教育・手法解説タブ)
+7. **手法を学ぶ** (教育・手法解説タブ)
    - 全手法の解説を、系統ごとに常に表示します。波形・スコア分析で選んでいる手法は青い枠で強調され、タブを開くとその位置へ移動します。
-7. **レポートを出力する** (左側の「レポート出力」、またはメニューの「ファイル」)
+8. **レポートを出力する** (左側の「レポート出力」、またはメニューの「ファイル」)
    - **HTMLレポート**: 条件、比較表、グラフ、手法の解説をまとめた1ファイル。ブラウザで開いたり印刷したりできます。
    - **サマリーCSV**: 手法ごとに1行 (予兆・異常の件数と割合、適用中と自動算出の閾値、処理時間、パラメータなど)。
    - **時系列CSV**: 全データ点のセンサー値と、手法ごとのスコア・判定。
-   - 画面で調整中の閾値がそのまま反映されます。
+   - 画面で調整中の閾値がそのまま反映されます。正解を指定していると、評価の条件と評価値も入ります (時系列CSVには正解の列 `truth` が加わります)。
+9. **プロジェクトとして保存する** (左側の「プロジェクト」、またはメニューの「ファイル」)
+   - 「プロジェクトを保存…」(⌘S) で、使ったCSVの場所、正常学習範囲、閾値の調整、ハイパーパラメータ、正解、実行結果を1つのファイル (`.kizuki`) に保存します。センサーデータそのものは入りません。
+   - 「プロジェクトを開く…」(⇧⌘O) で、保存したときの状態に戻ります。CSV は保存時の場所から読み直します (サンプルはアプリを移動しても同じ名前で見つけます)。
+   - CSV の行数や列が保存時と違うときは、実行結果と閾値の調整は読み込まず、そのことを表示します。
 
 ### グラフの操作
 - 「＋」「－」で拡大・縮小、「全体表示」で元に戻します。拡大中は「◀」「▶」か、グラフのドラッグで左右に移動できます。
@@ -95,8 +115,10 @@ Pick a sample or open your own CSV (time columns such as `timestamp` are skipped
 Check the normal training range, which is estimated automatically and can be changed by hand.
 In **Signal & Score Analysis**, choose a method and press **Run**. Higher scores mean more anomalous.
 Tune the warning and anomaly thresholds in the sidebar without retraining.
-In **Comparison Matrix**, run all 20 methods side by side, and read about each one in **Method Guide**.
+Optionally set where the anomaly starts (or add a 0/1 `label` column to the CSV) to score each method's detection delay, false alarms, misses and F1.
+In **Comparison Matrix**, run all 20 methods side by side, with progress and a **Cancel** button, and read about each one in **Method Guide**.
 Export an HTML report or CSVs from the sidebar or the File menu.
+Save your work as a `.kizuki` project (⌘S) and open it again later (⇧⌘O).
 Switch the language in Settings (gear button or ⌘,).
 
 ## 解析手法 / Detection Methods
@@ -171,6 +193,7 @@ kizuki/
 ├── requirements-dev.txt      # 開発用 (実行用 + pytest)
 ├── samples/                  # 30種類の工場機器ログCSV (各10,000点)
 ├── tests/                    # Python TDD テストスイート
+├── e2e/                      # 画面操作の自動テスト (Playwright)
 ├── src/                      # TypeScript フロントエンド & i18n (ja/en)
 └── src-tauri/                # Rust バックエンド (Tauri v2)
 ```
@@ -195,7 +218,11 @@ make dev
 | `make app` | リリースビルドの `.app` を作成し、ad-hoc 署名を検証 | `src-tauri/target/release/bundle/macos/Kizuki.app` |
 | `make dmg` | `.app` を作成後、配布用ディスクイメージを APFS 形式で作成し、DMG からコピーした `.app` の署名まで検証 (`scripts/make_dmg.sh`) | `src-tauri/target/release/bundle/dmg/Kizuki_<version>_aarch64.dmg` |
 | `make setup` | Python と Node の依存をまとめて導入 | — |
+| `make test` | Python・TypeScript・Rust の単体テストをまとめて実行 | — |
+| `make test-e2e` | 画面操作の自動テスト (下記) | — |
 | `make clean-bundle` | ビルド済みバンドルを削除 | — |
+
+**画面操作の自動テスト (`make test-e2e`)**: Vite で起動した画面を Chrome で操作し、データ読み込み、手法の実行、閾値調整、拡大と移動、全手法の実行と中止、正解との評価、プロジェクトの保存と読み込み、レポート出力、言語切り替えを確かめます。Tauri の呼び出しは `e2e/backend.ts` が受け、本物の Python エンジン (`.venv`) を動かします (Rust 側は `cargo test` で確認)。インストール済みの Google Chrome を使います。ない場合は `npx playwright install chromium` で Playwright 用の Chromium を入れてください (CI ではこちらを使います)。
 
 GUI は Python エンジンを `python -m methods.<module>` で呼び出します。開発中 (`make dev`) はリポジトリ直下の `.venv/bin/python` を使うため、先に `make setup-py` を実行してください。場所を変える場合は環境変数 `KIZUKI_ROOT`（`methods/` と `samples/` がある場所）と `KIZUKI_PYTHON`（Python 実行ファイル）で指定できます。
 
@@ -213,4 +240,6 @@ GUI は Python エンジンを `python -m methods.<module>` で呼び出しま�
 ad-hoc 署名のため Apple の公証は行っていません。他の Mac での初回起動方法は「[ダウンロードとインストール](#ダウンロードとインストール--download--install)」を参照してください。アプリアイコンの元画像は `src-tauri/icons/app-icon.svg` で、`npx tauri icon src-tauri/icons/app-icon.svg -o src-tauri/icons` を実行すると各サイズのアイコンを再生成できます。
 
 ## ライセンス / License
-MIT License（想定）。各依存ライブラリのライセンス確認手順は `SECURITY_AND_LICENSES.md` を参照してください。
+[MIT License](LICENSE)。各依存ライブラリのライセンス確認手順は `SECURITY_AND_LICENSES.md` を参照してください。
+
+This project is licensed under the [MIT License](LICENSE).

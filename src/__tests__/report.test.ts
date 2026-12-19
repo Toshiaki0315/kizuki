@@ -137,3 +137,42 @@ describe("defaultReportName", () => {
     expect(defaultReportName("/d/a.csv", "points", d)).toBe("kizuki-points_a_20261219-1705.csv");
   });
 });
+
+describe("reports with a ground truth", () => {
+  // zscore fixture: training [0, 2), labels . . W A A; anomalous from point 3.
+  const withTruth = (): ReportInput => ({
+    ...input(),
+    evaluation: { truth: { kind: "onset", index: 3 }, level: "warning", timestamps: series.timestamps },
+  });
+
+  it("adds the evaluation to the summary CSV", () => {
+    const [head, zscore, lof] = summaryCsv(withTruth()).replace("\uFEFF", "").trim().split("\r\n").map((l) => l.split(","));
+    const at = (name: string) => head.indexOf(name);
+    expect(at("検知遅れ")).toBeGreaterThan(0);
+    expect(zscore[at("検知遅れ")]).toBe("0");
+    expect(zscore[at("誤検知")]).toBe("1");
+    expect(zscore[at("誤検知率 (%)")]).toBe("100.0");
+    expect(zscore[at("検知した異常区間")]).toBe("1 / 1");
+    expect(zscore[at("F1")]).toBe("0.800");
+    expect(lof[at("F1")]).toBe("");
+  });
+
+  it("leaves the evaluation columns out without a ground truth", () => {
+    expect(summaryCsv(input())).not.toContain("検知遅れ");
+  });
+
+  it("states the ground truth in the HTML report and shows the delay", () => {
+    const html = htmlReport(withTruth());
+    expect(html).toContain("評価の条件");
+    expect(html).toContain("3点目以降を異常");
+    expect(html).toContain("予兆以上");
+    expect(html).toContain("<th>検知遅れ</th>");
+  });
+
+  it("adds the ground truth to the time-series CSV", () => {
+    const [head, ...rows] = pointsCsv(withTruth()).replace("\uFEFF", "").trim().split("\r\n").map((l) => l.split(","));
+    const at = head.indexOf("truth");
+    expect(at).toBeGreaterThan(0);
+    expect(rows.map((r) => r[at])).toEqual(["0", "0", "0", "1", "1"]);
+  });
+});

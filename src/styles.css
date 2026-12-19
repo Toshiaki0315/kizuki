@@ -9,6 +9,7 @@
   --green: #3fb950;
   --orange: #f0a33a;
   --red: #ef4444;
+  --purple: #c084fc;
   color-scheme: dark;
 }
 
@@ -362,6 +363,10 @@ body {
   accent-color: var(--orange);
 }
 
+.slider.purple {
+  accent-color: var(--purple);
+}
+
 .slider.red {
   accent-color: var(--red);
 }
@@ -578,6 +583,81 @@ body {
 .error-cell {
   color: var(--red);
   white-space: normal !important;
+}
+
+/* evaluation against the ground truth */
+.data-table td.best {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.data-table td.missed {
+  color: var(--red);
+}
+
+.eval-note {
+  margin: 4px 0 8px;
+}
+
+/* sidebar: ground truth */
+.truth-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+  border-color: #4c3a63;
+}
+
+.truth-card.disabled {
+  opacity: 0.55;
+}
+
+.truth-enable {
+  gap: 6px;
+  cursor: pointer;
+}
+
+.truth-value {
+  color: var(--purple);
+}
+
+.truth-warning {
+  color: var(--orange);
+}
+
+.truth-level {
+  flex: 1;
+  min-width: 0;
+}
+
+.thr-eval {
+  padding: 6px 8px;
+  border-left: 3px solid var(--purple);
+  background: var(--panel-2);
+  border-radius: 4px;
+}
+
+/* run-all progress */
+.progress-panel {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 10px;
+}
+
+.run-progress {
+  width: 200px;
+  accent-color: var(--blue);
+}
+
+.progress-current {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-card {
+  margin-bottom: 12px;
 }
 
 /* Stays at the top of the scrolling guide tab, so the chosen method is always one click away. */

@@ -258,3 +258,40 @@ def test_cli_rejects_train_start_outside_the_range(tmp_path: Path, capsys, start
     code = main(["--csv", str(csv), "--methods", "zscore", "--train-ratio", "0.5", "--train-start", start])
     assert code == 1
     assert "--train-start" in json.loads(capsys.readouterr().out)["error"]
+
+
+# --- streaming mode: one JSON line per method, for progress and cancelling in the GUI ---------
+
+
+def _stream_lines(capsys) -> list:
+    return [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.strip()]
+
+
+def test_compare_reports_each_method_through_the_callback():
+    events = []
+    out = compare_methods(
+        _make_data(), method_ids=["zscore", "mad"], include_series=False,
+        on_event=lambda e: events.append(e),
+    )
+    assert [(e["type"], e["method_id"], e["index"], e["total"]) for e in events] == [
+        ("start", "zscore", 0, 2), ("result", "zscore", 0, 2),
+        ("start", "mad", 1, 2), ("result", "mad", 1, 2),
+    ]
+    assert events[1]["result"] == out["results"][0]
+
+
+def test_cli_stream_prints_one_json_line_per_event(tmp_path: Path, capsys):
+    csv = _write_sample_csv(tmp_path / "s.csv")
+    assert main(["--csv", str(csv), "--methods", "zscore,iqr", "--stream"]) == 0
+    lines = _stream_lines(capsys)
+    assert [line["type"] for line in lines] == ["start", "result", "start", "result", "done"]
+    assert lines[1]["result"]["method_id"] == "zscore" and "scores" in lines[1]["result"]
+    done = lines[-1]
+    assert done["n_samples"] > 0 and done["feature_columns"] == ["value"]
+    assert "results" not in done  # already sent line by line
+
+
+def test_cli_stream_reports_input_errors_as_a_single_error_line(tmp_path: Path, capsys):
+    assert main(["--csv", str(tmp_path / "missing.csv"), "--stream"]) == 1
+    lines = _stream_lines(capsys)
+    assert len(lines) == 1 and "error" in lines[0]
