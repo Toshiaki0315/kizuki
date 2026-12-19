@@ -125,6 +125,36 @@ test("a sample with a label column is evaluated against it without setting anyth
   await expect(suggest.locator("button")).toHaveText("この値にする");
 });
 
+test("every method is evaluated across the labeled samples, with the overfitting gap", async ({ app }) => {
+  test.setTimeout(180_000);
+  const before = await app.locator(".sample-select").inputValue();
+  await app.locator('.tabs .tab:has-text("データセット横断評価")').click();
+  // The three samples with a label column are chosen to start with.
+  await expect(app.locator(".cross-datasets label:has(input:checked)")).toHaveCount(3);
+  await expect(app.locator(".cross-datasets label:has(input:checked)").first()).toContainText("正解付き");
+
+  await app.locator(".cross-run").click();
+  await expect(app.locator(".cross-table tbody tr")).toHaveCount(20, { timeout: 150_000 });
+  await expect(app.locator(".busy")).toBeHidden();
+  const head = await app.locator(".cross-table thead th").allTextContents();
+  expect(head.slice(1, 4).sort()).toEqual(["冷却ファン-軸受振動", "搬送ロボット-モーター電流", "油圧ユニット-作動油圧"]);
+  // Sorted by mean F1, every row has a verdict, and the tuned threshold is optimistic.
+  const means = (await app.locator(".cross-table tbody tr td:nth-child(5)").allTextContents()).map(Number);
+  expect(means).toEqual([...means].sort((x, y) => y - x));
+  await expect(app.locator(".cross-table tbody tr td:nth-child(8):text-is('—')")).toHaveCount(0);
+  const note = (await app.locator(".cross-overfit").textContent()) ?? "";
+  const [best, transfer] = [...note.matchAll(/(\d\.\d\d)/g)].map((m) => Number(m[1]));
+  expect(best).toBeGreaterThan(transfer);
+
+  // Fewer than two datasets cannot be compared; the open CSV was left alone.
+  const checked = app.locator(".cross-datasets input:checked");
+  // Each change redraws the list, so click rather than uncheck (which checks the old element).
+  while ((await checked.count()) > 1) await checked.first().click();
+  await expect(checked).toHaveCount(1);
+  await expect(app.locator(".cross-run")).toBeDisabled();
+  expect(await app.locator(".sample-select").inputValue()).toBe(before);
+});
+
 test("a project saves the work and opens it again", async ({ app, backend }) => {
   // Manual training range, a ground truth and one result.
   await app.locator(".train-card input[type=number]").first().fill("3");

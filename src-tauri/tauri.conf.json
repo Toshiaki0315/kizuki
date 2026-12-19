@@ -44,6 +44,7 @@
     "resources": {
       "../methods/*.py": "methods/",
       "../methods/requirements.txt": "methods/requirements.txt",
+      "../methods/requirements.lock": "methods/requirements.lock",
       "../scripts/setup_python.sh": "scripts/setup_python.sh",
       "../samples/*.csv": "samples/"
     }

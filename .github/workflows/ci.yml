@@ -16,14 +16,20 @@ concurrency:
 jobs:
   python-tests:
     runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest Python setup_python.sh accepts and the newest: the lock pins different
+        # package versions for them.
+        python-version: ["3.10", "3.13"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
           cache: pip
           cache-dependency-path: |
-            methods/requirements.txt
+            methods/requirements.lock
             requirements-dev.txt
       - name: Install dependencies
         run: |
@@ -79,12 +85,12 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: methods/requirements.txt
+          cache-dependency-path: methods/requirements.lock
       - name: Create the Python environment the GUI uses
         run: |
           python -m venv .venv
           .venv/bin/pip install --upgrade pip
-          .venv/bin/pip install -r methods/requirements.txt
+          .venv/bin/pip install -r methods/requirements.lock
       - uses: actions/setup-node@v7
         with:
           node-version: "22"

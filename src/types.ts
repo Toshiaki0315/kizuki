@@ -59,7 +59,11 @@ export interface MethodResultOk extends MethodResultBase {
   metrics: MethodMetrics;
   score_stats: { train: ScoreStats; all: ScoreStats };
   scores: Array<number | null>;
-  labels: Label[];
+  /**
+   * Per-point labels with the applied thresholds. The GUI asks the engine to leave them out and
+   * works them out from the scores and the thresholds shown (`evaluateResult`).
+   */
+  labels?: Label[];
 }
 
 export interface MethodResultError extends MethodResultBase {

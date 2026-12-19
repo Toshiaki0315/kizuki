@@ -1,13 +1,12 @@
 import type { ThresholdOverrides } from "./derive";
 import type { DetectLevel } from "./evaluation";
-import { evaluate } from "./thresholds";
 import type { TrainPercents } from "./train";
-import type { MethodResult, MethodResultOk, SampleFile, Series } from "../types";
+import type { MethodResult, SampleFile, Series } from "../types";
 
 export const PROJECT_FORMAT = "kizuki-project";
 /**
- * 2: results are saved without their per-point labels (worked out again from the scores and
- * the applied thresholds), which halves large projects. Version 1 files still open.
+ * 2: results are saved without their per-point labels, which halves large projects (the GUI
+ * works labels out from the scores and thresholds). Version 1 files, which kept them, still open.
  */
 export const PROJECT_VERSION = 2;
 export const PROJECT_EXTENSION = "kizuki";
@@ -26,7 +25,7 @@ export interface ProjectFile {
   active: string | null;
   params: Record<string, Record<string, unknown>>;
   overrides: ThresholdOverrides;
-  /** Saved without `labels`; `parseProject` restores them. */
+  /** Saved without `labels`. */
   results: Record<string, MethodResult>;
 }
 
@@ -53,12 +52,6 @@ function withoutLabels(r: MethodResult): MethodResult {
   return rest as MethodResult;
 }
 
-/** Labels from the scores with the thresholds the engine applied (the same rule as the engine). */
-function withLabels(r: MethodResult): MethodResult {
-  if (r.status !== "ok" || Array.isArray(r.labels)) return r;
-  const { warning_threshold: w, anomaly_threshold: a } = r.applied_thresholds;
-  return { ...(r as MethodResultOk), labels: evaluate(r.scores, w, a).labels };
-}
 
 export function buildProject(p: ProjectInput): ProjectFile {
   return {
@@ -139,9 +132,7 @@ export function parseProject(text: string): ProjectFile {
     active: typeof raw.active === "string" ? raw.active : null,
     params: objectsOf(raw.params, () => true),
     overrides: objectsOf(raw.overrides, (_k, v) => isThresholds(v)),
-    results: Object.fromEntries(
-      Object.entries(objectsOf<MethodResult>(raw.results, isResult)).map(([id, r]) => [id, withLabels(r)]),
-    ),
+    results: objectsOf(raw.results, isResult),
   };
 }
 

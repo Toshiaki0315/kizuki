@@ -47,19 +47,20 @@ describe("project files", () => {
     expect(p.params).toEqual(input.params);
     expect(p.overrides).toEqual(input.overrides);
     expect(Object.keys(p.results)).toEqual(["zscore", "lof"]);
-    expect(p.results.zscore).toEqual(ok("zscore"));
+    const { labels: _labels, ...withoutLabels } = ok("zscore");
+    expect(p.results.zscore).toEqual(withoutLabels);
   });
 
   it("does not store the sensor values themselves (the CSV is read again)", () => {
     expect(JSON.stringify(buildProject(input))).not.toContain('"values"');
   });
 
-  it("leaves out the per-point labels, which the scores and thresholds give back exactly", () => {
+  it("leaves out the per-point labels, which the GUI works out from the scores", () => {
     // Labels are about half of a large project (1M points x 20 methods would not fit otherwise).
     const text = JSON.stringify(buildProject(input));
     expect(text).not.toContain('"labels"');
     const r = parseProject(text).results.zscore;
-    expect(r.status === "ok" ? r.labels : null).toEqual(ok("zscore").labels);
+    expect(r.status === "ok" ? r.scores : null).toEqual(ok("zscore").scores);
   });
 
   it("still opens version 1 files, which kept the labels", () => {

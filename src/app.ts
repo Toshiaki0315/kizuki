@@ -11,6 +11,7 @@ import {
   type SuggestedThreshold,
   type ThresholdOverrides,
 } from "./lib/derive";
+import { crossEvaluate, datasetName, defaultCrossDatasets, type CrossReport, type DatasetRun } from "./lib/crossEval";
 import { formatDelay, truthSegments, type DetectLevel } from "./lib/evaluation";
 import { hasUnsavedWork, leaveChoice, markWork, type WorkMark } from "./lib/unsaved";
 import { applyEvent, startProgress, type Progress } from "./lib/progress";
@@ -27,6 +28,7 @@ import type { Locale, MethodMetadata, MethodResult, MethodResultOk, PythonStatus
 import { createScoreChart, createSignalChart, type ScoreChart, type ScoreOverlay, type SignalChart, type ViewSync } from "./ui/charts";
 import { clear, el } from "./ui/dom";
 import { buildGuideTab, revealCard } from "./ui/guide";
+import { buildCrossPanel } from "./ui/crossPanel";
 import { buildMatrixTable } from "./ui/matrix";
 import { buildMethodPicker } from "./ui/methodPicker";
 import { buildSourceBar, type DataSource } from "./ui/sourceBar";
@@ -39,7 +41,7 @@ import { buildThresholdPanel, type ThresholdPanel } from "./ui/thresholdPanel";
 import { loadLocale, saveLocale } from "./lib/prefs";
 import { buildSetupPanel } from "./ui/setupGuide";
 
-type Tab = "signal" | "matrix" | "guide";
+type Tab = "signal" | "matrix" | "cross" | "guide";
 
 const DEFAULT_TRAIN: TrainPercents = { start: 0, end: 30 };
 
@@ -63,8 +65,16 @@ interface AppState {
   /** Ground truth set by the user: anomalous from this point on (ignored when the CSV has labels). */
   truthOnset: number | null;
   evalLevel: DetectLevel;
-  /** "Run all methods" in progress. */
+  /** "Run all methods" (or the evaluation across datasets) in progress. */
   progress: Progress | null;
+  /** Datasets chosen for the evaluation across datasets; null = the labeled samples. */
+  crossSelected: string[] | null;
+  /** Every method run on each chosen dataset (not saved in projects). */
+  crossRuns: DatasetRun[] | null;
+  /** Chosen datasets without a ground truth column. */
+  crossNoTruth: string[];
+  /** The evaluation across datasets is running (its progress shows in its own tab). */
+  crossRunning: boolean;
   tab: Tab;
   settingsOpen: boolean;
   busy: string | null;
@@ -91,6 +101,10 @@ const store = createStore<AppState>({
   truthOnset: null,
   evalLevel: "warning",
   progress: null,
+  crossSelected: null,
+  crossRuns: null,
+  crossNoTruth: [],
+  crossRunning: false,
   tab: "signal",
   settingsOpen: false,
   busy: null,
@@ -294,6 +308,67 @@ async function runAll(): Promise<void> {
   }
 }
 
+const crossSelection = (s: AppState) => s.crossSelected ?? defaultCrossDatasets(s.samples);
+
+/** Dataset being evaluated now, shown in the progress panel. */
+let crossDataset = "";
+
+/**
+ * Evaluation across datasets: run every method on each chosen dataset, with the training range
+ * suggested for that dataset, one dataset after another. The open CSV and its results stay as they are.
+ */
+async function runCrossEval(): Promise<void> {
+  const s = store.get();
+  const ids = methodOrder(s);
+  const paths = crossSelection(s);
+  if (s.busy || ids.length === 0 || paths.length < 2) return;
+  const L = s.locale;
+  store.set({ busy: t(L, "crossRunning"), error: null, info: null, progress: startProgress(paths.length * ids.length), crossRuns: null, crossRunning: true });
+  const runs: DatasetRun[] = [];
+  const noTruth: string[] = [];
+  let cancelled = false;
+  try {
+    for (const [k, path] of paths.entries()) {
+      crossDataset = datasetName(fileName(path));
+      const offset = k * ids.length;
+      const series = await api.loadSeries(path);
+      const gt = series.ground_truth;
+      if (!gt) {
+        noTruth.push(crossDataset);
+        store.set({ progress: { ...(store.get().progress as Progress), done: offset + ids.length } });
+        continue;
+      }
+      const train = series.train_range ? suggestedPercents(series.train_range) : DEFAULT_TRAIN;
+      const results: Record<string, MethodResult> = {};
+      const out = await api.compareStream(path, ids, percentToRatio(train.end), paramsFor(s, ids), startToRatio(train.start), (e) => {
+        const cur = store.get().progress;
+        if (!cur) return;
+        if (e.type === "start") return store.set({ progress: { ...cur, current: e.method_id } });
+        results[e.method_id] = e.result;
+        store.set({ progress: { ...cur, done: offset + e.index + 1, current: null } });
+      });
+      if ("cancelled" in out) {
+        cancelled = true;
+        break;
+      }
+      runs.push({ path, name: crossDataset, gt: { kind: "labels", labels: gt.labels, column: gt.column }, train: trainIndices(series.n_samples, train), results });
+    }
+    store.set(cancelled ? { info: t(L, "crossCancelled") } : { crossRuns: runs, crossNoTruth: noTruth });
+  } catch (e) {
+    store.set({ error: String(e) });
+  } finally {
+    store.set({ busy: null, progress: null, crossRunning: false });
+  }
+}
+
+function toggleCrossDataset(path: string, on: boolean): void {
+  const s = store.get();
+  const current = crossSelection(s).filter((p) => p !== path);
+  // Keep the order of the sample list.
+  const chosen = new Set(on ? [...current, path] : current);
+  store.set({ crossSelected: s.samples.map((x) => x.path).filter((p) => chosen.has(p)) });
+}
+
 function cancelRun(): void {
   const p = store.get().progress;
   if (!p || p.cancelling) return;
@@ -485,6 +560,7 @@ const ui = {
   busy: el("div", { class: "busy hidden" }),
   signalTab: el("section", { class: "tab-body" }),
   matrixTab: el("section", { class: "tab-body" }),
+  crossTab: el("section", { class: "tab-body" }),
   guideTab: el("section", { class: "tab-body" }),
   signalTitle: el("h3", { class: "chart-title" }),
   zoomBar: el("div", { class: "zoom-bar" }),
@@ -563,7 +639,7 @@ function buildLayout(): void {
     ]),
   );
 
-  const main = el("main", { class: "content" }, [ui.tabs, ui.banner, ui.infoBanner, ui.setupHost, ui.signalTab, ui.matrixTab, ui.guideTab]);
+  const main = el("main", { class: "content" }, [ui.tabs, ui.banner, ui.infoBanner, ui.setupHost, ui.signalTab, ui.matrixTab, ui.crossTab, ui.guideTab]);
   root.append(header, el("div", { class: "body" }, [sidebar, main]), ui.busy, ui.dialogHost);
 }
 
@@ -711,9 +787,10 @@ function renderTrainCard(s: AppState): void {
 function renderTabs(s: AppState): void {
   if (changed("tabs", [s.tab, s.locale])) {
     clear(ui.tabs);
-    const tabs: Array<[Tab, "tabSignal" | "tabMatrix" | "tabGuide"]> = [
+    const tabs: Array<[Tab, "tabSignal" | "tabMatrix" | "tabCross" | "tabGuide"]> = [
       ["signal", "tabSignal"],
       ["matrix", "tabMatrix"],
+      ["cross", "tabCross"],
       ["guide", "tabGuide"],
     ];
     for (const [tab, key] of tabs) {
@@ -725,6 +802,7 @@ function renderTabs(s: AppState): void {
   const needsSetup = s.python !== null && !s.python.ready;
   ui.signalTab.classList.toggle("hidden", needsSetup || s.tab !== "signal");
   ui.matrixTab.classList.toggle("hidden", needsSetup || s.tab !== "matrix");
+  ui.crossTab.classList.toggle("hidden", needsSetup || s.tab !== "cross");
   ui.guideTab.classList.toggle("hidden", needsSetup || s.tab !== "guide");
   ui.setupHost.classList.toggle("hidden", !needsSetup);
   if (changed("setup", [s.python, s.locale])) {
@@ -953,7 +1031,7 @@ function renderMatrix(s: AppState): void {
         el("div", { class: "panel-title", text: t(L, "matrixTitle") }),
         el("div", { class: "row" }, [runAllBtn, exportBtn]),
       ]),
-      s.progress ? buildProgressPanel(s.progress, L, nameOf, cancelRun) : null,
+      s.progress && !s.crossRunning ? buildProgressPanel(s.progress, L, nameOf, cancelRun) : null,
       evaluation && results.length
         ? el("p", { class: "muted small eval-note", text: t(L, "matrixEvalNote", { truth: describeTruth(evaluation, L), level: describeLevel(evaluation, L) }) })
         : null,
@@ -971,6 +1049,44 @@ function renderMatrix(s: AppState): void {
           })
         : el("p", { class: "muted", text: t(L, "matrixEmpty") }),
     ]),
+  );
+}
+
+let crossReport: { runs: DatasetRun[] | null; ids: string; level: DetectLevel; report: CrossReport | null } | null = null;
+
+/** The report for the current runs, methods and detection level (worked out again only when they change). */
+function currentCrossReport(s: AppState): CrossReport | null {
+  const ids = methodOrder(s);
+  const key = ids.join(",");
+  if (!crossReport || crossReport.runs !== s.crossRuns || crossReport.ids !== key || crossReport.level !== s.evalLevel) {
+    const report = s.crossRuns ? crossEvaluate(s.crossRuns, ids, s.evalLevel) : null;
+    if (report) report.skipped.unshift(...s.crossNoTruth);
+    crossReport = { runs: s.crossRuns, ids: key, level: s.evalLevel, report };
+  }
+  return crossReport.report;
+}
+
+function renderCross(s: AppState): void {
+  const deps = [s.samples, s.crossSelected, s.crossRuns, s.methods, s.locale, s.busy, s.progress, s.crossRunning, s.evalLevel, s.python];
+  if (s.tab !== "cross" || !changed("cross", deps)) return;
+  const L = s.locale;
+  const nameOf = (id: string) => localized(metasById(s)[id]?.name ?? { ja: id, en: id }, L);
+  const progressName = (id: string) => t(L, "crossProgress", { dataset: crossDataset, method: nameOf(id) });
+  clear(ui.crossTab);
+  ui.crossTab.append(
+    buildCrossPanel({
+      samples: s.samples,
+      selected: crossSelection(s),
+      locale: L,
+      busy: !!s.busy,
+      canRun: s.methods.length > 0 && s.python?.ready !== false,
+      levelText: t(L, s.evalLevel === "anomaly" ? "evalLevelAnomaly" : "evalLevelWarning"),
+      progress: s.crossRunning && s.progress ? buildProgressPanel(s.progress, L, progressName, cancelRun) : null,
+      report: currentCrossReport(s),
+      nameOf,
+      onToggle: toggleCrossDataset,
+      onRun: () => void runCrossEval(),
+    }),
   );
 }
 
@@ -994,6 +1110,7 @@ function render(s: AppState): void {
   renderStatus(s);
   renderSignal(s);
   renderMatrix(s);
+  renderCross(s);
   renderGuideTab(s);
 }
 

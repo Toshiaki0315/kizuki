@@ -60,6 +60,7 @@ def _run_one(
     train_start_ratio: float,
     params: Optional[Dict[str, Any]],
     include_series: bool,
+    include_labels: bool = True,
 ) -> Dict[str, Any]:
     meta = cls.METADATA
     entry: Dict[str, Any] = {
@@ -79,6 +80,8 @@ def _run_one(
     entry["score_stats"] = {"train": _score_stats(scores[start:end]), "all": _score_stats(scores)}
     if include_series:
         entry["scores"] = finite_or_none(result["scores"])
+        if not include_labels:
+            entry.pop("labels")
     else:
         entry.pop("scores")
         entry.pop("labels")
@@ -94,6 +97,7 @@ def compare_methods(
     registry: Optional[Registry] = None,
     train_start_ratio: float = 0.0,
     on_event: Optional[EventSink] = None,
+    include_labels: bool = True,
 ) -> Dict[str, Any]:
     """Fit every requested method on the same normal training range of X and collect results.
 
@@ -113,7 +117,9 @@ def compare_methods(
     for index, mid in enumerate(ids):
         step = {"method_id": mid, "index": index, "total": len(ids)}
         notify({"type": "start", **step})
-        result = _run_one(reg[mid], X_arr, train_ratio, train_start_ratio, params_by_method.get(mid), include_series)
+        result = _run_one(
+            reg[mid], X_arr, train_ratio, train_start_ratio, params_by_method.get(mid), include_series, include_labels
+        )
         results.append(result)
         notify({"type": "result", **step, "result": result})
     n_samples = len(X_arr)
@@ -140,6 +146,11 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
     )
     parser.add_argument("--no-series", action="store_true", help="Omit per-point scores and labels")
     parser.add_argument(
+        "--no-labels",
+        action="store_true",
+        help="Omit only the per-point labels (the GUI works them out from the scores and thresholds)",
+    )
+    parser.add_argument(
         "--stream",
         action="store_true",
         help="Print one JSON line per method event (start/result), then a 'done' line without the results",
@@ -160,6 +171,7 @@ def _run(args: argparse.Namespace, on_event: Optional[EventSink] = None) -> Dict
         train_start_ratio=args.train_start,
         params_by_method=params,
         include_series=not args.no_series,
+        include_labels=not args.no_labels,
         on_event=on_event,
     )
     result["feature_columns"] = columns

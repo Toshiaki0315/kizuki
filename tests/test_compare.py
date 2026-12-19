@@ -135,6 +135,22 @@ def test_compare_can_omit_series_for_lightweight_output():
     assert "score_stats" in r
 
 
+def test_compare_can_omit_only_the_labels():
+    """The GUI works the labels out from the scores and thresholds: sending them would only double the data."""
+    res = compare_methods(_make_data(), method_ids=["zscore"], include_labels=False)
+    r = res["results"][0]
+    assert "labels" not in r and len(r["scores"]) == res["n_samples"]
+    assert r["metrics"]["anomaly_count"] > 0
+
+
+def test_cli_no_labels_keeps_scores_in_each_streamed_result(tmp_path: Path, capsys):
+    csv = _write_sample_csv(tmp_path / "s.csv")
+    assert main(["--csv", str(csv), "--methods", "zscore,iqr", "--no-labels", "--stream"]) == 0
+    results = [e["result"] for e in _stream_lines(capsys) if e["type"] == "result"]
+    assert [r["method_id"] for r in results] == ["zscore", "iqr"]
+    assert all("labels" not in r and r["scores"] for r in results)
+
+
 def test_compare_accepts_1d_input():
     X = _make_data().ravel()
     res = compare_methods(X, method_ids=["zscore"])

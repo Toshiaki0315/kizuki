@@ -879,3 +879,77 @@ body {
   background: var(--panel);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
 }
+
+/* evaluation across datasets */
+.cross-datasets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.cross-datasets legend {
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.cross-dataset {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.cross-scroll {
+  overflow-x: auto;
+}
+
+/* Long dataset names wrap instead of pushing the last columns out of view. */
+.cross-table th {
+  white-space: normal;
+  vertical-align: bottom;
+  min-width: 56px;
+}
+
+.cross-table tbody tr {
+  cursor: default;
+}
+
+.cross-table td.f1-hi {
+  color: var(--green);
+}
+
+.cross-table td.f1-mid {
+  color: var(--orange);
+}
+
+.cross-table td.f1-lo {
+  color: var(--red);
+}
+
+.cross-table td.verdict-stable {
+  color: var(--green);
+  font-weight: 700;
+}
+
+.cross-table td.verdict-dataDependent {
+  color: var(--orange);
+}
+
+.cross-table td.verdict-weak {
+  color: var(--muted);
+}
+
+.cross-overfit {
+  margin: 10px 0 4px;
+  padding: 8px 10px;
+  border: 1px dashed var(--purple);
+  border-radius: 4px;
+  font-size: 13px;
+}

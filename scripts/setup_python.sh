@@ -8,7 +8,9 @@ set -euo pipefail
 
 DEFAULT_TARGET="$HOME/Library/Application Support/io.github.toshiaki0315.kizuki/python-env"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REQUIREMENTS="${KIZUKI_REQUIREMENTS:-$SCRIPT_DIR/../methods/requirements.txt}"
+# Exact versions tested with Kizuki, chosen per Python version (methods/requirements.lock is
+# generated from methods/requirements.txt by `make lock-py`).
+REQUIREMENTS="${KIZUKI_REQUIREMENTS:-$SCRIPT_DIR/../methods/requirements.lock}"
 MIN_MAJOR=3
 MIN_MINOR=10
 

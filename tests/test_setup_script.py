@@ -40,7 +40,7 @@ def test_dry_run_reports_plan_without_creating_anything(tmp_path: Path):
     res = run("--dry-run", "--python", sys.executable, str(target))
     assert res.returncode == 0, res.stderr
     assert str(target) in res.stdout
-    assert "methods/requirements.txt" in res.stdout
+    assert "methods/requirements.lock" in res.stdout
     assert sys.executable in res.stdout
     assert not target.exists()
 

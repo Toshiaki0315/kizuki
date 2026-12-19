@@ -2,6 +2,7 @@ import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 
 import { fixedYRange, indexAxis, markerSeries } from "../lib/chartData";
+import { drawIndices } from "../lib/downsample";
 import type { Span } from "../lib/evaluation";
 import { formatNumber } from "../lib/format";
 import type { Segment } from "../lib/segments";
@@ -169,6 +170,28 @@ export function linkView(n: number, sync: ViewSync) {
   };
 }
 
+/**
+ * Above this many samples the charts draw only what the view needs: about one bucket per pixel
+ * of the visible range, keeping each bucket's extremes and flagged points (see drawIndices).
+ * Shorter series are drawn in full, as before.
+ */
+export const FULL_DETAIL_POINTS = 50_000;
+
+/** Samples to draw for `view`, or null when the whole series is drawn in full. */
+function thinnedIndices(
+  n: number,
+  series: ReadonlyArray<ReadonlyArray<number | null>>,
+  view: ViewRange | null,
+  container: HTMLElement,
+  flagged: ReadonlyArray<(i: number) => boolean> = [],
+): number[] | null {
+  if (n <= FULL_DETAIL_POINTS) return null;
+  const [from, to] = view ? [view.min, view.max] : [0, n - 1];
+  return drawIndices(series, from, to, Math.max(container.clientWidth, 200), flagged);
+}
+
+const pick = <T>(values: ReadonlyArray<T>, idx: ReadonlyArray<number>): T[] => idx.map((i) => values[i]);
+
 /** uPlot cursor options: no drag-to-zoom and no double-click reset (the toolbar does both). */
 const CURSOR: uPlot.Cursor = {
   drag: { x: false, y: false, setScale: false },
@@ -202,16 +225,28 @@ export function createSignalChart(
   sync: ViewSync,
   height = 230,
 ): SignalChart {
-  const x = indexAxis(series.n_samples);
-  const link = linkView(series.n_samples, sync);
+  const n = series.n_samples;
+  const link = linkView(n, sync);
   const first = series.values[0];
   const ts = series.timestamps;
-  const build = (labels: Label[] | null): uPlot.AlignedData => [
-    x,
-    ...series.values,
-    markerSeries(first, labels, "warning"),
-    markerSeries(first, labels, "anomaly"),
-  ] as uPlot.AlignedData;
+  let marks: Label[] | null = null;
+  let view = sync.get();
+  const build = (): uPlot.AlignedData => {
+    const labels = marks;
+    const flagged = labels ? [(i: number) => labels[i] === "warning", (i: number) => labels[i] === "anomaly"] : [];
+    const idx = thinnedIndices(n, series.values, view, container, flagged);
+    if (!idx) {
+      return [indexAxis(n), ...series.values, markerSeries(first, labels, "warning"), markerSeries(first, labels, "anomaly")] as uPlot.AlignedData;
+    }
+    const firstPicked = pick(first, idx);
+    const labelsPicked = labels ? pick(labels, idx) : null;
+    return [
+      idx,
+      ...series.values.map((v) => pick(v, idx)),
+      markerSeries(firstPicked, labelsPicked, "warning"),
+      markerSeries(firstPicked, labelsPicked, "anomaly"),
+    ] as uPlot.AlignedData;
+  };
 
   const marker = (label: string, color: string): uPlot.Series => ({
     label,
@@ -241,12 +276,19 @@ export function createSignalChart(
       setScale: [link.hook],
     },
   };
-  const chart = new uPlot(opts, build(null), container);
+  const chart = new uPlot(opts, build(), container);
   link.attach(chart);
   const ro = observeWidth(container, chart, height);
   return {
-    setLabels: (labels) => chart.setData(build(labels), false),
-    setView: link.apply,
+    setLabels: (labels) => {
+      marks = labels;
+      chart.setData(build(), false);
+    },
+    setView: (next) => {
+      view = next;
+      if (n > FULL_DETAIL_POINTS) chart.setData(build(), false);
+      link.apply(next);
+    },
     redraw: () => chart.redraw(false, false),
     destroy: () => {
       ro.disconnect();
@@ -309,8 +351,14 @@ export function createScoreChart(
   sync: ViewSync,
   height = 200,
 ): ScoreChart {
-  const link = linkView(scores.length, sync);
+  const n = scores.length;
+  const link = linkView(n, sync);
   const finite = scores.filter((s): s is number => s !== null);
+  let view = sync.get();
+  const build = (): uPlot.AlignedData => {
+    const idx = thinnedIndices(n, [scores], view, container);
+    return (idx ? [idx, pick(scores, idx)] : [indexAxis(n), scores]) as uPlot.AlignedData;
+  };
   const scoreSpan = fixedYRange([scores], [], 0);
   const opts: uPlot.Options = {
     width: Math.max(container.clientWidth, 200),
@@ -346,19 +394,23 @@ export function createScoreChart(
       setScale: [link.hook],
     },
   };
-  const data = [indexAxis(scores.length), scores] as uPlot.AlignedData;
-  const chart = new uPlot(opts, data, container);
+  const chart = new uPlot(opts, build(), container);
   link.attach(chart);
   if (finite.length === 0) chart.redraw();
   const ro = observeWidth(container, chart, height);
   return {
     // Threshold changes move the y-range too, so recompute scales (which resets x) and restore the view.
     redraw: () => {
-      link.quietly(() => chart.setData(data, true));
-      link.apply(sync.get());
+      view = sync.get();
+      link.quietly(() => chart.setData(build(), true));
+      link.apply(view);
     },
     repaint: () => chart.redraw(false, false),
-    setView: link.apply,
+    setView: (next) => {
+      view = next;
+      if (n > FULL_DETAIL_POINTS) chart.setData(build(), false);
+      link.apply(next);
+    },
     destroy: () => {
       ro.disconnect();
       chart.destroy();

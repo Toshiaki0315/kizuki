@@ -16,6 +16,7 @@ Kizuki is a local-first desktop tool for factory predictive maintenance PoCs and
   - 予兆閾値 (Warning) / 異常閾値 (Anomaly) を学習スコア分布から自動算出後に手動変更して影響を即時確認
 - **正解と比べた評価 (任意)**: 異常の開始位置を指定するか、CSV に正解ラベル列 (`label` など) を入れると、各手法の検知遅れ・誤検知・見逃し・F1 を比較表に表示。正解に最もよく合う閾値も参考値として示す
 - **全手法の一括実行**: 進み具合を表示し、途中で中止できる。結果は終わった手法から順に表に出る
+- **データセット横断評価**: 正解ラベル付きの複数のデータで全手法を実行し、どの手法がどのデータでも安定し、どれがデータに依存するかを比べる。あるデータに合わせて調整した閾値を別のデータに使うと成績が下がる「過学習」も数字で体験できる
 - **プロジェクトの保存 (`.kizuki`)**: 学習範囲・閾値・パラメータ・正解・実行結果を保存し、あとで開いて続きから作業できる。保存していない変更があるときは、別のデータを開く前や終了する前に確認する
 - **33種類のサンプルデータ** (`samples/`): `機器名-取得データ種別.csv` 形式、各10,000点（前半=正常、後半=劣化・異常パターン）。うち3種類は異常の位置が分かっている正解ラベル付き (`(正解付き)`)
 - **段階的データ接続ロードマップ**: CSV一括読み込み → DB接続 (PostgreSQL / TimescaleDB / SQLite / MySQL) → リアルタイム取得
@@ -49,6 +50,7 @@ Kizuki is a local-first desktop tool for factory predictive maintenance PoCs and
 | 左側 | 正常学習範囲の設定、評価用の正解 (任意)、閾値とハイパーパラメータの調整、レポート出力、プロジェクトの保存と読み込み |
 | 波形・スコア分析タブ | センサーデータのグラフと、選んだ1手法の異常スコアのグラフ |
 | 手法比較マトリクスタブ | 全手法を同じデータ・同じ学習範囲で実行した比較表 |
+| データセット横断評価タブ | 正解ラベル付きの複数のデータで全手法を実行した F1 の比較表 |
 | 教育・手法解説タブ | 全20手法の概要・アルゴリズム・メリット・デメリット |
 
 ### 基本の流れ
@@ -93,20 +95,26 @@ Kizuki is a local-first desktop tool for factory predictive maintenance PoCs and
    - 実行を始めると、それまでの各手法の結果 (波形・スコア分析で実行したものも含む) はいったん消え、実行中は進み具合 (何手法が終わったか、実行中の手法) が表示されて、終わった手法から表に出ます。「中止」で途中でやめられ、それまでに終わった手法の結果は残ります。
    - 正解を指定していると、検知遅れ・誤検知・検知した異常区間・F1 の列が加わり、各列で最も良い値が太字になります (比べられる手法が2つ以上あるとき)。
    - 行をクリックすると、その手法を波形・スコア分析タブで表示します。
-7. **手法を学ぶ** (教育・手法解説タブ)
+7. **データセットをまたいで比べる** (データセット横断評価タブ)
+   - 評価に使うデータを2つ以上選び、「▶ 選んだデータで全手法を評価」を押します。最初は名前に「(正解付き)」が付いた3つのサンプルが選ばれています。
+   - データごとに、読み込み時と同じ方法で正常学習範囲を自動で決め、全20手法を実行します。開いているCSVやその結果は変わりません。実行中は進み具合が表示され、「中止」でやめられます。
+   - 表には、手法ごとに各データでの F1 (自動閾値のまま)、平均・最低・幅 (最高 − 最低) と判定が並び、平均の高い順に並びます。判定は「安定」(幅が0.2以下)、「データ依存」(幅が0.2より大きい)、「どれも低い」(どのデータでも0.5未満) です。
+   - 「自データで調整」は、閾値をそのデータの正解に合わせたときの F1 の平均です。「別データの調整を流用」は、別のデータで合わせた閾値を、自動閾値の何倍の位置かを保ったまま持ってきたときの F1 の平均です。表の下に全手法の平均が出るので、調整に使ったデータでの成績がどれだけ楽観的かが分かります (過学習)。
+   - 「検知とみなす判定」(左側の「評価用の正解」) の設定が使われます。この結果はプロジェクトには保存されません。
+8. **手法を学ぶ** (教育・手法解説タブ)
    - 全手法の解説を、系統ごとに常に表示します。波形・スコア分析で選んでいる手法は青い枠で強調され、タブを開くとその位置へ移動します。
-8. **レポートを出力する** (左側の「レポート出力」、またはメニューの「ファイル」)
+9. **レポートを出力する** (左側の「レポート出力」、またはメニューの「ファイル」)
    - **HTMLレポート**: 条件、比較表、グラフ、手法の解説をまとめた1ファイル。ブラウザで開いたり印刷したりできます。
    - **サマリーCSV**: 手法ごとに1行 (予兆・異常の件数と割合、適用中と自動算出の閾値、処理時間、パラメータなど)。
    - **時系列CSV**: 全データ点のセンサー値と、手法ごとのスコア・判定。
    - 画面で調整中の閾値がそのまま反映されます。
    - 正解を指定していると、評価も入ります。HTMLレポートには評価の条件 (正解と、検知とみなす判定) と評価値、サマリーCSVには評価値 (検知遅れの点数、誤検知の数と率、検知した異常区間、適合率、検知率、F1)、時系列CSVには正解の列 `truth` (0/1) が加わります。
-9. **プロジェクトとして保存する** (左側の「プロジェクト」、またはメニューの「ファイル」)
-   - 「プロジェクトを保存…」(⌘S) で、使ったCSVの場所、正常学習範囲、閾値の調整、ハイパーパラメータ、正解、実行結果を1つのファイル (`.kizuki`) に保存します。センサーデータそのものは入りません。
-   - 「プロジェクトを開く…」(⇧⌘O) で、保存したときの状態に戻ります。CSV は保存時の場所から読み直します (サンプルはアプリを移動しても同じ名前で見つけます)。CSV が見つからないときは、その場所を示すエラーを表示します。
-   - CSV の行数や列が保存時と違うときは、実行結果と閾値の調整は読み込まず、そのことを表示します。
-   - グラフの拡大位置や表示中のタブは保存しません。
-   - 保存していない変更 (学習範囲・閾値・パラメータ・正解・実行結果) があるときに、別のCSVやサンプル・プロジェクトを開こうとしたり、ウインドウを閉じたり終了 (⌘Q) したりすると、「保存…」「保存しない」「キャンセル」を選ぶ確認が出ます。
+10. **プロジェクトとして保存する** (左側の「プロジェクト」、またはメニューの「ファイル」)
+    - 「プロジェクトを保存…」(⌘S) で、使ったCSVの場所、正常学習範囲、閾値の調整、ハイパーパラメータ、正解、実行結果を1つのファイル (`.kizuki`) に保存します。センサーデータそのものは入りません。
+    - 「プロジェクトを開く…」(⇧⌘O) で、保存したときの状態に戻ります。CSV は保存時の場所から読み直します (サンプルはアプリを移動しても同じ名前で見つけます)。CSV が見つからないときは、その場所を示すエラーを表示します。
+    - CSV の行数や列が保存時と違うときは、実行結果と閾値の調整は読み込まず、そのことを表示します。
+    - グラフの拡大位置や表示中のタブは保存しません。
+    - 保存していない変更 (学習範囲・閾値・パラメータ・正解・実行結果) があるときに、別のCSVやサンプル・プロジェクトを開こうとしたり、ウインドウを閉じたり終了 (⌘Q) したりすると、「保存…」「保存しない」「キャンセル」を選ぶ確認が出ます。
 
 ### グラフの操作
 - 「＋」「－」で拡大・縮小、「全体表示」で元に戻します。拡大中は「◀」「▶」か、グラフのドラッグで左右に移動できます。
@@ -117,10 +125,11 @@ Kizuki is a local-first desktop tool for factory predictive maintenance PoCs and
 
 ### 大きなデータ
 - 数十万点の CSV でも使えます。Apple Silicon の Mac で測った目安です。
-  - 30万点: 読み込み約2秒、1手法の実行約2秒、20手法すべての実行約30秒。プロジェクトファイルは約50MB
-  - 100万点: Python エンジンだけで20手法すべてを約70秒で実行
+  - 50万点: 読み込み約3秒、1手法の実行約2秒、20手法すべての実行約35秒、拡大・縮小は約0.1秒。プロジェクトファイルは約85MB
+  - 100万点: 読み込み約5秒、1手法の実行約3秒。Python エンジンだけなら20手法すべてを約70秒で実行
 - 学習の重さが学習点数の2乗で増える「カーネル密度推定 (KDE)」と「One-Class SVM」は、正常学習範囲が5,000点を超えると等間隔に間引いて学習します。上限はハイパーパラメータ `max_train_points` で変えられます。
-- グラフは全点を描くので、点数が多いと拡大・移動に少し時間がかかります。
+- 5万点を超えるデータのグラフは、表示している範囲を画面の幅に合わせて間引いて描きます。細かい区間ごとに最小値と最大値、予兆・異常の点を残すので、短いスパイクや判定の印は消えません。拡大すると、その範囲を細かく描き直します。
+- 各点の判定 (正常・予兆・異常) は画面側でスコアと閾値から求めるため、Python エンジンからはスコアだけを受け取ります。
 
 **English:**
 Pick a sample or open your own CSV (time columns such as `timestamp` are skipped; every other numeric column is a feature).
@@ -129,6 +138,7 @@ In **Signal & Score Analysis**, choose a method and press **Run**. Higher scores
 Tune the warning and anomaly thresholds in the sidebar without retraining.
 Optionally set where the anomaly starts (or add a 0/1 `label` column to the CSV, as the three “(正解付き)” samples do) to score each method's detection delay, false alarms, misses and F1; the threshold that fits the ground truth best is offered as a reference (beware of overfitting).
 In **Comparison Matrix**, run all 20 methods side by side, with progress and a **Cancel** button, and read about each one in **Method Guide**.
+In **Across Datasets**, run every method on several labeled datasets to see which methods are stable and which depend on the data, and how a threshold tuned on one dataset does on another (overfitting).
 Export an HTML report or CSVs from the sidebar or the File menu.
 Save your work as a `.kizuki` project (⌘S) and open it again later (⇧⌘O); unsaved work is never dropped without asking.
 Switch the language in Settings (gear button or ⌘,).
@@ -199,7 +209,8 @@ kizuki/
 │   ├── base.py               # 共通インターフェース & 自動閾値算出
 │   ├── registry.py           # 手法の動的読み込み
 │   ├── run_method.py         # Tauri/Rust 連携用 CLI (JSON出力)
-│   ├── requirements.txt      # 実行に必要なパッケージ (配布先でも使用)
+│   ├── requirements.txt      # 実行に必要なパッケージと許容するバージョン
+│   ├── requirements.lock     # 動作確認済みの固定バージョン (配布先と CI で使用)
 │   └── <手法名>.py            # 各手法スクリプト (例: Zスコア法.py)
 ├── scripts/setup_python.sh   # 利用者向け Python 環境セットアップ
 ├── scripts/make_labeled_samples.py  # 正解ラベル付きサンプルの生成 (再現可能)
@@ -235,19 +246,21 @@ make dev
 | `make test-e2e` | 画面操作の自動テスト (下記) | — |
 | `make clean-bundle` | ビルド済みバンドルを削除 | — |
 
-**画面操作の自動テスト (`make test-e2e`)**: Vite で起動した画面を Chrome で操作し、データ読み込み、手法の実行、閾値調整、拡大と移動、全手法の実行と中止、正解との評価と参考閾値、プロジェクトの保存と読み込み、保存していない変更の確認、レポート出力、言語切り替えを確かめます。Tauri の呼び出しは `e2e/backend.ts` が受け、本物の Python エンジン (`.venv`) を動かします (Rust 側は `cargo test` で確認)。インストール済みの Google Chrome を使います。ない場合は `npx playwright install chromium` で Playwright 用の Chromium を入れてください (CI ではこちらを使います)。
+**画面操作の自動テスト (`make test-e2e`)**: Vite で起動した画面を Chrome で操作し、データ読み込み、手法の実行、閾値調整、拡大と移動、全手法の実行と中止、正解との評価と参考閾値、データセット横断評価、プロジェクトの保存と読み込み、保存していない変更の確認、レポート出力、言語切り替えを確かめます。Tauri の呼び出しは `e2e/backend.ts` が受け、本物の Python エンジン (`.venv`) を動かします (Rust 側は `cargo test` で確認)。インストール済みの Google Chrome を使います。ない場合は `npx playwright install chromium` で Playwright 用の Chromium を入れてください (CI ではこちらを使います)。
 
 **TypeScript のカバレッジ**: 画面部品と計算 (`src/lib/`・`src/ui/`) が対象です。Tauri の呼び出しと画面のつなぎ込み (`src/app.ts`・`src/api.ts`・`src/main.ts`) は画面操作の自動テストで確かめるため、対象から外しています。
+
+**Python パッケージのバージョン**: `methods/requirements.txt` には使えるバージョンの範囲を書き、実際にインストールするのは `methods/requirements.lock` に固定したバージョンです (`make setup-py`、`setup_python.sh`、CI)。Python 3.10 / 3.11 / 3.12 以降でそれぞれ組み合わせが決まっています。`methods/requirements.txt` を変えたら `make lock-py` (uv が必要) で作り直し、テストしてから両方をコミットしてください。CI は Python 3.10 と 3.13 で Python のテストを実行します。
 
 **正解ラベル付きサンプルの作り直し**: `.venv/bin/python scripts/make_labeled_samples.py` で `samples/` に書き出します。乱数の種を固定しているので、何度実行しても同じ内容になります (`--check` で一致を確認)。
 
 GUI は Python エンジンを `python -m methods.<module>` で呼び出します。開発中 (`make dev`) はリポジトリ直下の `.venv/bin/python` を使うため、先に `make setup-py` を実行してください。場所を変える場合は環境変数 `KIZUKI_ROOT`（`methods/` と `samples/` がある場所）と `KIZUKI_PYTHON`（Python 実行ファイル）で指定できます。
 
 ### 配布版の Python 環境 / Python for the distributed app
-配布用の `Kizuki.app` には Python 本体を同梱せず、スクリプト (`methods/*.py`)、`methods/requirements.txt`、`scripts/setup_python.sh`、サンプルCSVだけを `Contents/Resources` に入れています。Python 環境は利用者の Mac に用意します。
+配布用の `Kizuki.app` には Python 本体を同梱せず、スクリプト (`methods/*.py`)、`methods/requirements.txt` と `methods/requirements.lock`、`scripts/setup_python.sh`、サンプルCSVだけを `Contents/Resources` に入れています。Python 環境は利用者の Mac に用意します。
 
 - Python 環境が見つからないと、アプリにセットアップ手順とコピー用のコマンドが表示されます。
-- コマンドは `bash "/Applications/Kizuki.app/Contents/Resources/scripts/setup_python.sh"` です。`~/Library/Application Support/io.github.toshiaki0315.kizuki/python-env` に仮想環境を作り、依存パッケージ (numpy / pandas / scipy / scikit-learn、いずれも BSD-3-Clause) をインストールします。
+- コマンドは `bash "/Applications/Kizuki.app/Contents/Resources/scripts/setup_python.sh"` です。`~/Library/Application Support/io.github.toshiaki0315.kizuki/python-env` に仮想環境を作り、依存パッケージ (numpy / pandas / scipy / scikit-learn、いずれも BSD-3-Clause) を、動作を確かめたバージョン (`methods/requirements.lock`) でインストールします。
 - `uv` があれば使い、なければ Python 3.10 以上の `venv` + `pip` を使います。インターネット接続が必要で、作成後の環境は約 180MB です。
 - オプション: `--python PATH`（使う Python を指定）、`--recreate`（作り直し）、`--dry-run`（内容の表示のみ）、引数で作成先を変更。
 - Python は「`KIZUKI_PYTHON` → 開発用 `.venv`（開発ビルドのみ）→ 上記の環境」の順に探します。

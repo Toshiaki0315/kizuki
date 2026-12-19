@@ -259,6 +259,9 @@ pub fn compare_args(
         train_ratio.to_string(),
         "--params".to_string(),
         params.to_string(),
+        // The page works the labels out from the scores and thresholds; sending them would
+        // nearly double what crosses to the page (about 10 MB per method at 1M points).
+        "--no-labels".to_string(),
     ]);
     args
 }
@@ -462,7 +465,8 @@ mod tests {
                 "--train-ratio",
                 "0.3",
                 "--params",
-                r#"{"zscore":{"eps":0.1}}"#
+                r#"{"zscore":{"eps":0.1}}"#,
+                "--no-labels"
             ]
         );
     }

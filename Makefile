@@ -1,4 +1,4 @@
-.PHONY: dev app dmg test test-py test-ts test-rs test-e2e lint setup setup-py setup-js check-licenses clean-bundle
+.PHONY: dev app dmg test test-py test-ts test-rs test-e2e lint setup setup-py setup-js lock-py check-licenses clean-bundle
 
 BUNDLE_DIR := src-tauri/target/release/bundle
 VERSION := $(shell sed -n 's/^  "version": "\(.*\)",$$/\1/p' src-tauri/tauri.conf.json)
@@ -16,6 +16,11 @@ setup-py:
 	python3 -m venv .venv
 	.venv/bin/pip install --upgrade pip
 	.venv/bin/pip install -r requirements-dev.txt
+
+# Regenerate methods/requirements.lock from methods/requirements.txt (needs uv): exact versions
+# for every Python from 3.10 on. Run the tests afterwards, then commit both files.
+lock-py:
+	uv pip compile methods/requirements.txt --universal --python-version 3.10 --no-annotate -o methods/requirements.lock
 
 # Run the Tauri v2 app with Vite hot reload.
 dev: setup-js

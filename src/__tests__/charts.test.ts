@@ -88,7 +88,7 @@ const fake = vi.hoisted(() => {
 
 vi.mock("uplot", () => ({ default: fake.FakePlot }));
 
-import { COLORS, createScoreChart, createSignalChart, type Overlay, type ScoreOverlay, type ViewSync } from "../ui/charts";
+import { COLORS, FULL_DETAIL_POINTS, createScoreChart, createSignalChart, type Overlay, type ScoreOverlay, type ViewSync } from "../ui/charts";
 import type { Series } from "../types";
 import type { ViewRange } from "../lib/viewRange";
 
@@ -374,5 +374,67 @@ describe("createScoreChart", () => {
     chart.destroy();
     expect(observers[0].disconnected).toBe(true);
     expect(plot.destroyed).toBe(true);
+  });
+});
+
+describe("long series", () => {
+  const n = FULL_DETAIL_POINTS + 10_001;
+  const values = Array.from({ length: n }, (_, i) => Math.sin(i / 50));
+  values[45_000] = 9; // a spike that thinning must keep
+  const long: Series = { n_samples: n, feature_columns: ["v"], timestamps: null, values: [values] };
+  const xs = (plot: InstanceType<typeof FakePlot>) => plot.data[0] as number[];
+
+  it("draws only about a few points per pixel of the whole series, keeping spikes", () => {
+    createSignalChart(container, long, overlay(), labels, makeSync().sync);
+    const plot = FakePlot.instances[0];
+    expect(xs(plot).length).toBeLessThan(5 * 640);
+    expect(xs(plot)).toContain(45_000);
+    expect(xs(plot)[0]).toBe(0);
+    expect(xs(plot).at(-1)).toBe(n - 1);
+    // Each series is picked at the same samples.
+    expect((plot.data[1] as number[])[xs(plot).indexOf(45_000)]).toBe(9);
+  });
+
+  it("draws every point of a narrow view, and thins again when zoomed out", () => {
+    const chart = createSignalChart(container, long, overlay(), labels, makeSync().sync);
+    const plot = FakePlot.instances[0];
+    chart.setView({ min: 40_000, max: 41_000 });
+    expect(xs(plot)[0]).toBe(39_999);
+    expect(xs(plot)).toHaveLength(1003);
+    expect(plot.scales.x).toEqual({ min: 40_000, max: 41_000 });
+    chart.setView(null);
+    expect(xs(plot).length).toBeLessThan(5 * 640);
+  });
+
+  it("keeps every warning and anomaly marker when thinned", () => {
+    const chart = createSignalChart(container, long, overlay(), labels, makeSync().sync);
+    const plot = FakePlot.instances[0];
+    const marks = Array<"normal" | "warning" | "anomaly">(n).fill("normal");
+    marks[30_001] = "anomaly";
+    marks[50_003] = "warning";
+    chart.setLabels(marks);
+    // One feature: [x, value, warning markers, anomaly markers].
+    expect((plot.data[2] as Array<number | null>)[xs(plot).indexOf(50_003)]).toBe(values[50_003]);
+    expect((plot.data[3] as Array<number | null>)[xs(plot).indexOf(30_001)]).toBe(values[30_001]);
+    expect((plot.data[3] as Array<number | null>).filter((v) => v !== null)).toHaveLength(1);
+  });
+
+  it("thins the score chart the same way and keeps the view on redraw", () => {
+    const scores = values.map((v) => Math.abs(v));
+    const { sync } = makeSync({ min: 1_000, max: 1_500 });
+    const chart = createScoreChart(container, scores, null, {
+      ...overlay(),
+      thresholds: { warning_threshold: 0.5, anomaly_threshold: 0.8 },
+      warningLabel: (v) => v,
+      anomalyLabel: (v) => v,
+    }, sync);
+    const plot = FakePlot.instances[0];
+    expect(xs(plot)).toHaveLength(503);
+    chart.setView(null);
+    expect(xs(plot)).toContain(45_000);
+    sync.set({ min: 2_000, max: 2_100 });
+    chart.redraw();
+    expect(xs(plot)).toHaveLength(103);
+    expect(plot.scales.x).toEqual({ min: 2_000, max: 2_100 });
   });
 });

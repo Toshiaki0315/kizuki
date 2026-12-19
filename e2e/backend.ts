@@ -43,6 +43,7 @@ function compareArgs(a: Args): string[] {
     "--train-start", String(a.trainStart),
     "--train-ratio", String(a.trainRatio),
     "--params", JSON.stringify(a.params ?? {}),
+    "--no-labels",
   ];
 }
 
@@ -155,7 +156,7 @@ export class Backend {
       }
       if (typeof value.error === "string") error = value.error;
       else if (value.type === "done") done = value;
-      else sending = sending.then(() => this.forward(page, value)).catch(() => undefined);
+      else sending = sending.then(() => this.forward(page, line)).catch(() => undefined);
     });
     return new Promise((ok, fail) => {
       child.on("close", async () => {
@@ -170,11 +171,15 @@ export class Backend {
     });
   }
 
-  /** Events still waiting when the run is cancelled are dropped, as after a kill. */
-  private async forward(page: Page, event: unknown): Promise<void> {
+  /**
+   * Events still waiting when the run is cancelled are dropped, as after a kill. The event goes
+   * to the page as its JSON text: Playwright would otherwise copy a large result (1M scores)
+   * value by value, which runs Node out of memory.
+   */
+  private async forward(page: Page, line: string): Promise<void> {
     if (this.streamDelayMs) await new Promise((r) => setTimeout(r, this.streamDelayMs));
     if (this.cancelled) return;
-    await page.evaluate(([e, p]) => window.__kizukiEmit(e, p), ["compare-progress", event] as const);
+    await page.evaluate(([e, text]) => window.__kizukiEmit(e, JSON.parse(text)), ["compare-progress", line] as const);
   }
 
   private cancel(): boolean {
