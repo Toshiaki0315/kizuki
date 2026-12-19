@@ -1,7 +1,7 @@
 {
   "name": "kizuki",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.3.5",
   "license": "MIT",
   "type": "module",
   "scripts": {
