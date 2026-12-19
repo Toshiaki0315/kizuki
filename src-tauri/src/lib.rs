@@ -10,3 +10,13 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error while running Kizuki");
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn health_check_reports_ready() {
+        assert_eq!(health_check(), "Kizuki backend ready");
+    }
+}
