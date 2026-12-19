@@ -8,8 +8,8 @@ export const api = {
   listMethods: () => invoke<MethodMetadata[]>("list_methods"),
   listSamples: () => invoke<SampleFile[]>("list_samples"),
   loadSeries: (path: string) => invoke<Series>("load_series", { path }),
-  compare: (path: string, methodIds: string[], trainRatio: number, params: Record<string, unknown>) =>
-    invoke<ComparisonResult>("compare", { path, methodIds, trainRatio, params }),
+  compare: (path: string, methodIds: string[], trainRatio: number, params: Record<string, unknown>, trainStart = 0) =>
+    invoke<ComparisonResult>("compare", { path, methodIds, trainStart, trainRatio, params }),
   pickCsv: async (): Promise<string | null> => {
     const picked = await open({ multiple: false, directory: false, filters: [{ name: "CSV", extensions: ["csv"] }] });
     return typeof picked === "string" ? picked : null;

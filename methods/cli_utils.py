@@ -34,6 +34,11 @@ def validate_train_ratio(train_ratio: float) -> None:
         raise CliError(f"--train-ratio must be between 0 and 1 (exclusive), got {train_ratio}")
 
 
+def validate_train_start(train_start: float, train_ratio: float) -> None:
+    if not 0.0 <= train_start < train_ratio:
+        raise CliError(f"--train-start must be at least 0 and below --train-ratio ({train_ratio}), got {train_start}")
+
+
 def validate_thresholds(warning: Optional[float], anomaly: Optional[float]) -> None:
     if warning is not None and anomaly is not None and anomaly < warning:
         raise CliError("anomaly threshold must be greater than or equal to warning threshold")

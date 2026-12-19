@@ -49,6 +49,10 @@ describe("buildReportRows", () => {
     expect(row.status).toBe("完了");
   });
 
+  it("marks results trained from another start as stale", () => {
+    expect(buildReportRows({ ...input(), trainStartRatio: 0.1 })[0].status).toBe("要再学習");
+  });
+
   it("marks stale and failed results", () => {
     const rows = buildReportRows(input({}, 0.5));
     expect(rows[0].status).toBe("要再学習");
@@ -94,6 +98,11 @@ describe("svgSparkline", () => {
     expect((svg.match(/<line /g) ?? []).length).toBe(2);
     expect(svg).toContain("<rect");
   });
+
+  it("shades the training range from its start", () => {
+    const svg = svgSparkline([0, 1, 2, 3, 4], { width: 100, height: 20, trainStart: 1, trainEnd: 3 });
+    expect(svg).toContain('<rect x="25.0" y="0" width="50.0"');
+  });
 });
 
 describe("htmlReport", () => {
@@ -106,6 +115,12 @@ describe("htmlReport", () => {
     expect(html).toContain("Zスコア法の概要");
     expect((html.match(/<svg /g) ?? []).length).toBeGreaterThanOrEqual(2);
     expect(html).toContain("boom");
+  });
+
+  it("states the training range with its start and end", () => {
+    const long: Series = { ...series, n_samples: 1000, timestamps: null, values: [Array.from({ length: 1000 }, (_, i) => i)] };
+    const html = htmlReport({ ...input(), series: long, trainStartRatio: 0.05, trainRatio: 0.31 });
+    expect(html).toContain("5% 〜 31% (50〜310点)");
   });
 
   it("escapes text from data and metadata", () => {

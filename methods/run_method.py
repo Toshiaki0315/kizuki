@@ -17,6 +17,7 @@ from methods.cli_utils import (
     parse_json_object,
     validate_thresholds,
     validate_train_ratio,
+    validate_train_start,
 )
 from methods.data_loader import load_feature_matrix
 from methods.registry import discover_methods, list_method_metadata
@@ -27,7 +28,8 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
     parser.add_argument("--list", action="store_true", help="List available methods as JSON")
     parser.add_argument("--method", type=str, help="Method ID")
     parser.add_argument("--csv", type=str, help="Path to CSV file")
-    parser.add_argument("--train-ratio", type=float, default=0.3, help="Initial normal data ratio")
+    parser.add_argument("--train-ratio", type=float, default=0.3, help="End of the normal training range (ratio)")
+    parser.add_argument("--train-start", type=float, default=0.0, help="Start of the normal training range (ratio)")
     parser.add_argument("--params", type=str, default="{}", help="JSON object of method parameters")
     parser.add_argument("--warning-threshold", type=float, default=None)
     parser.add_argument("--anomaly-threshold", type=float, default=None)
@@ -40,6 +42,7 @@ def _validate(args: argparse.Namespace) -> Dict[str, Any]:
     if args.method not in discover_methods():
         raise CliError(f"Unknown method: {args.method}")
     validate_train_ratio(args.train_ratio)
+    validate_train_start(args.train_start, args.train_ratio)
     validate_thresholds(args.warning_threshold, args.anomaly_threshold)
     return parse_json_object(args.params, "--params")
 
@@ -52,6 +55,7 @@ def _run(args: argparse.Namespace) -> Dict[str, Any]:
         result = detector.fit_and_detect(
             X,
             train_ratio=args.train_ratio,
+            train_start_ratio=args.train_start,
             warning_threshold=args.warning_threshold,
             anomaly_threshold=args.anomaly_threshold,
         )

@@ -111,3 +111,17 @@ def test_loader_rejects_empty_csv(tmp_path: Path):
     csv.write_text("timestamp,value\n", encoding="utf-8")
     with pytest.raises(ValueError):
         load_feature_matrix(csv)
+
+
+def test_runs_with_a_training_start(tmp_path: Path, capsys):
+    csv = _write_csv(tmp_path / "u.csv")
+    code, out = _run(["--method", "zscore", "--csv", str(csv), "--train-ratio", "0.5", "--train-start", "0.25"], capsys)
+    assert code == 0
+    assert (out["train_start_index"], out["train_end_index"]) == (30, 60)
+
+
+def test_rejects_training_start_after_end(tmp_path: Path, capsys):
+    csv = _write_csv(tmp_path / "u.csv")
+    code, out = _run(["--method", "zscore", "--csv", str(csv), "--train-ratio", "0.3", "--train-start", "0.4"], capsys)
+    assert code == 1
+    assert "--train-start" in out["error"]

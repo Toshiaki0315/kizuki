@@ -7,8 +7,15 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Type
 
 import numpy as np
 
-from methods.base import AnomalyDetectorBase, train_split_index
-from methods.cli_utils import emit_error, emit_json, finite_or_none, parse_json_object, validate_train_ratio
+from methods.base import AnomalyDetectorBase, train_split_index, train_start_index
+from methods.cli_utils import (
+    emit_error,
+    emit_json,
+    finite_or_none,
+    parse_json_object,
+    validate_train_ratio,
+    validate_train_start,
+)
 from methods.data_loader import load_feature_matrix
 from methods.registry import discover_methods
 
@@ -48,6 +55,7 @@ def _run_one(
     cls: Type[AnomalyDetectorBase],
     X: np.ndarray,
     train_ratio: float,
+    train_start_ratio: float,
     params: Optional[Dict[str, Any]],
     include_series: bool,
 ) -> Dict[str, Any]:
@@ -58,15 +66,15 @@ def _run_one(
         "category": meta.category,
     }
     try:
-        result = cls(params=params).fit_and_detect(X, train_ratio=train_ratio)
+        result = cls(params=params).fit_and_detect(X, train_ratio=train_ratio, train_start_ratio=train_start_ratio)
     except Exception as exc:  # one broken method must not stop the comparison
         entry.update(status="error", error=f"{type(exc).__name__}: {exc}")
         return entry
 
     scores = np.asarray(result["scores"], dtype=float)
-    split = result["train_end_index"]
+    start, end = result["train_start_index"], result["train_end_index"]
     entry.update(result, status="ok")
-    entry["score_stats"] = {"train": _score_stats(scores[:split]), "all": _score_stats(scores)}
+    entry["score_stats"] = {"train": _score_stats(scores[start:end]), "all": _score_stats(scores)}
     if include_series:
         entry["scores"] = finite_or_none(result["scores"])
     else:
@@ -82,8 +90,9 @@ def compare_methods(
     params_by_method: Optional[Mapping[str, Dict[str, Any]]] = None,
     include_series: bool = True,
     registry: Optional[Registry] = None,
+    train_start_ratio: float = 0.0,
 ) -> Dict[str, Any]:
-    """Fit every requested method on the same leading normal range of X and collect results.
+    """Fit every requested method on the same normal training range of X and collect results.
 
     A method that raises is reported with status "error" and does not stop the others.
     """
@@ -96,15 +105,18 @@ def compare_methods(
         X_arr = X_arr.reshape(-1, 1)
 
     results = [
-        _run_one(reg[mid], X_arr, train_ratio, params_by_method.get(mid), include_series)
+        _run_one(reg[mid], X_arr, train_ratio, train_start_ratio, params_by_method.get(mid), include_series)
         for mid in ids
     ]
     n_samples = len(X_arr)
+    end = train_split_index(n_samples, train_ratio)
     return {
         "n_samples": n_samples,
         "n_features": X_arr.shape[1],
         "train_ratio": train_ratio,
-        "train_end_index": train_split_index(n_samples, train_ratio),
+        "train_end_index": end,
+        "train_start_ratio": train_start_ratio,
+        "train_start_index": train_start_index(n_samples, train_start_ratio, end),
         "results": results,
     }
 
@@ -113,7 +125,8 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Compare several Kizuki methods on one CSV")
     parser.add_argument("--csv", required=True, help="Path to CSV file")
     parser.add_argument("--methods", default=None, help="Comma-separated method IDs (default: all)")
-    parser.add_argument("--train-ratio", type=float, default=0.3, help="Initial normal data ratio")
+    parser.add_argument("--train-ratio", type=float, default=0.3, help="End of the normal training range (ratio)")
+    parser.add_argument("--train-start", type=float, default=0.0, help="Start of the normal training range (ratio)")
     parser.add_argument(
         "--params", default="{}", help='JSON object of per-method params, e.g. {"knn": {"n_neighbors": 5}}'
     )
@@ -123,6 +136,7 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
 
 def _run(args: argparse.Namespace) -> Dict[str, Any]:
     validate_train_ratio(args.train_ratio)
+    validate_train_start(args.train_start, args.train_ratio)
     params = parse_json_object(args.params, "--params")
     method_ids = [m.strip() for m in args.methods.split(",") if m.strip()] if args.methods else None
     X, columns = load_feature_matrix(args.csv)
@@ -130,6 +144,7 @@ def _run(args: argparse.Namespace) -> Dict[str, Any]:
         X,
         method_ids=method_ids,
         train_ratio=args.train_ratio,
+        train_start_ratio=args.train_start,
         params_by_method=params,
         include_series=not args.no_series,
     )

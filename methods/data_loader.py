@@ -9,6 +9,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 import numpy as np
 import pandas as pd
 
+from methods.train_range import estimate_train_range
+
 TIME_COLUMNS = {"timestamp", "time", "date", "datetime", "index"}
 
 
@@ -39,7 +41,8 @@ def load_feature_matrix(csv_path: Union[str, Path]) -> Tuple[np.ndarray, List[st
 
 
 def load_series(csv_path: Union[str, Path]) -> Dict[str, Any]:
-    """Return the CSV as column-major series for plotting, with timestamps when present."""
+    """Return the CSV as column-major series for plotting, with timestamps when present,
+    and a suggested normal training range (see methods/train_range.py)."""
     df = pd.read_csv(csv_path)
     X, columns = _features_from_frame(df, csv_path)
     time_col = next((c for c in df.columns if str(c).strip().lower() in TIME_COLUMNS - {"index"}), None)
@@ -48,6 +51,7 @@ def load_series(csv_path: Union[str, Path]) -> Dict[str, Any]:
         "feature_columns": columns,
         "timestamps": None if time_col is None else df[time_col].astype(str).tolist(),
         "values": X.T.tolist(),
+        "train_range": estimate_train_range(X),
     }
 
 

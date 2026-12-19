@@ -17,6 +17,8 @@ function result(overrides: Partial<MethodResultOk> = {}): MethodResultOk {
     status: "ok",
     train_ratio: 0.3,
     train_end_index: 3,
+    train_start_ratio: 0,
+    train_start_index: 0,
     params: {},
     auto_thresholds: { warning_threshold: 2, anomaly_threshold: 3 },
     applied_thresholds: { warning_threshold: 2, anomaly_threshold: 3 },
@@ -45,6 +47,11 @@ describe("isStale", () => {
   it("flags results computed with another training range", () => {
     expect(isStale(result(), 0.3)).toBe(false);
     expect(isStale(result(), 0.4)).toBe(true);
+  });
+
+  it("also compares the start of the range", () => {
+    expect(isStale(result({ train_start_ratio: 0.05 }), 0.3, 0.05)).toBe(false);
+    expect(isStale(result(), 0.3, 0.05)).toBe(true);
   });
 
   it("never flags missing or failed results", () => {

@@ -16,6 +16,7 @@
    - Every method must expose `METADATA` with bilingual (`ja` / `en`) `name`, `summary`, `algorithm`, `pros`, `cons`, `category`, and `default_params`.
    - Scores must be normalized so that **higher score = more anomalous**.
    - Auto-compute `warning_threshold` and `anomaly_threshold` from training normal-range scores, and always allow manual overrides without retraining when only thresholds change.
+   - The training normal range is `[train_start, train_ratio)`; `methods/train_range.py` suggests it when a CSV is loaded (warm-up skipped, ends before a sustained change, 10–50% long, 30% fallback). Manual edits are never overwritten.
 2. **Data Source Abstraction**:
    - Phase 1: Batch CSV loader (`samples/機器名-取得データ種別.csv`).
    - Phase 2: Database connector (TimescaleDB/PostgreSQL/SQLite/MySQL) with credentials kept strictly outside Git.

@@ -70,13 +70,14 @@ async fn compare(
     locations: State<'_, Locations>,
     path: String,
     method_ids: Vec<String>,
+    train_start: f64,
     train_ratio: f64,
     params: Value,
 ) -> Result<Value, String> {
     run_python(
         &locations,
         "compare",
-        compare_args(&path, &method_ids, train_ratio, &params),
+        compare_args(&path, &method_ids, train_start, train_ratio, &params),
     )
     .await
 }

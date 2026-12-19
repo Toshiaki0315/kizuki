@@ -240,9 +240,11 @@ fn last_lines(text: &str) -> String {
     lines[lines.len().saturating_sub(5)..].join("\n")
 }
 
+/// CLI arguments for `methods.compare`; the training range is `[train_start, train_ratio)`.
 pub fn compare_args(
     csv: &str,
     method_ids: &[String],
+    train_start: f64,
     train_ratio: f64,
     params: &Value,
 ) -> Vec<String> {
@@ -251,6 +253,8 @@ pub fn compare_args(
         args.extend(["--methods".to_string(), method_ids.join(",")]);
     }
     args.extend([
+        "--train-start".to_string(),
+        train_start.to_string(),
         "--train-ratio".to_string(),
         train_ratio.to_string(),
         "--params".to_string(),
@@ -442,6 +446,7 @@ mod tests {
         let args = compare_args(
             "/d/a.csv",
             &["zscore".into(), "iqr".into()],
+            0.05,
             0.3,
             &serde_json::json!({"zscore": {"eps": 0.1}}),
         );
@@ -452,6 +457,8 @@ mod tests {
                 "/d/a.csv",
                 "--methods",
                 "zscore,iqr",
+                "--train-start",
+                "0.05",
                 "--train-ratio",
                 "0.3",
                 "--params",
@@ -462,7 +469,7 @@ mod tests {
 
     #[test]
     fn compare_args_omit_methods_when_empty() {
-        let args = compare_args("/d/a.csv", &[], 0.5, &serde_json::json!({}));
+        let args = compare_args("/d/a.csv", &[], 0.0, 0.5, &serde_json::json!({}));
         assert!(!args.contains(&"--methods".to_string()));
     }
 

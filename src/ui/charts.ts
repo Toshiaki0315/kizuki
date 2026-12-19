@@ -23,6 +23,7 @@ const AXIS = { stroke: COLORS.axis, grid: { stroke: COLORS.grid, width: 1 }, tic
 
 /** Shared, mutable overlay state read by the draw hooks; call chart.redraw() after changing it. */
 export interface Overlay {
+  trainStart: number;
   trainEnd: number;
   trainLabel: string;
   segments: Segment[];
@@ -30,7 +31,7 @@ export interface Overlay {
 
 function drawTrainBand(u: uPlot, overlay: Overlay, withLabel: boolean): void {
   const { ctx, bbox } = u;
-  const x0 = u.valToPos(0, "x", true);
+  const x0 = u.valToPos(overlay.trainStart, "x", true);
   const x1 = u.valToPos(overlay.trainEnd, "x", true);
   ctx.save();
   ctx.fillStyle = COLORS.train;

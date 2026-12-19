@@ -24,6 +24,10 @@ describe("buildMatrixTable", () => {
     expect(rows[1].textContent).toContain("要再学習");
     expect(rows[2].textContent).toContain("エラー: boom");
     expect(rows[0].querySelector("canvas")).not.toBeNull();
+    const shifted = buildMatrixTable({
+      results: [ok("zscore")], metas: {}, overrides: {}, trainRatio: 0.3, trainStartRatio: 0.1, active: null, locale: "ja", onSelect,
+    });
+    expect(shifted.textContent).toContain("要再学習");
     rows[1].click();
     expect(onSelect).toHaveBeenCalledWith("mad");
   });

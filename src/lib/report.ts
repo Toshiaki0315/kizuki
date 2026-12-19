@@ -3,7 +3,7 @@ import type { Label, Locale, MethodMetadata, MethodResult, Series, Thresholds } 
 import { evaluateResult, effectiveThresholds, isStale, type ThresholdOverrides } from "./derive";
 import { minMaxDownsample } from "./downsample";
 import { METHOD_GROUPS } from "./groups";
-import { trainSplitIndex } from "./train";
+import { trainSplitIndex, trainStartIndex } from "./train";
 
 /** Everything a report needs: the comparison as currently shown in the GUI. */
 export interface ReportInput {
@@ -11,6 +11,8 @@ export interface ReportInput {
   csvPath: string;
   series: Series;
   trainRatio: number;
+  /** Start of the training range as a ratio; 0 when omitted. */
+  trainStartRatio?: number;
   results: MethodResult[];
   metas: Record<string, MethodMetadata>;
   overrides: ThresholdOverrides;
@@ -56,7 +58,7 @@ function groupName(id: string, locale: Locale): string {
 }
 
 export function buildReportRows(input: ReportInput): ReportRow[] {
-  const { locale: L, metas, overrides, trainRatio } = input;
+  const { locale: L, metas, overrides, trainRatio, trainStartRatio = 0 } = input;
   return input.results.map((r) => {
     const meta = metas[r.method_id];
     const base = {
@@ -85,7 +87,7 @@ export function buildReportRows(input: ReportInput): ReportRow[] {
     }
     return {
       ...base,
-      status: t(L, isStale(r, trainRatio) ? "statusStale" : "statusOk"),
+      status: t(L, isStale(r, trainRatio, trainStartRatio) ? "statusStale" : "statusOk"),
       ok: true,
       counts: evaluateResult(r, overrides).counts,
       total: r.scores.length,
@@ -162,6 +164,7 @@ export function escapeHtml(text: string): string {
 export interface SparklineOptions {
   width: number;
   height: number;
+  trainStart?: number;
   trainEnd?: number;
   thresholds?: Thresholds;
   color?: string;
@@ -169,7 +172,7 @@ export interface SparklineOptions {
 
 /** Static SVG line chart (min/max downsampled) for the HTML report. */
 export function svgSparkline(values: ReadonlyArray<number | null>, opts: SparklineOptions): string {
-  const { width: W, height: H, trainEnd, thresholds, color = "#2f7cf6" } = opts;
+  const { width: W, height: H, trainStart = 0, trainEnd, thresholds, color = "#2f7cf6" } = opts;
   const { x, y } = minMaxDownsample(values, Math.max(1, Math.floor(W / 2)));
   const extra = thresholds ? [thresholds.warning_threshold, thresholds.anomaly_threshold] : [];
   const lo = Math.min(...y, ...extra);
@@ -178,7 +181,11 @@ export function svgSparkline(values: ReadonlyArray<number | null>, opts: Sparkli
   const sy = (v: number) => (H - 2 - ((v - lo) / (hi - lo || 1)) * (H - 4)).toFixed(1);
   // Stretch to the page width; non-scaling strokes keep lines crisp when stretched.
   const parts = [`<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="${H}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">`];
-  if (trainEnd !== undefined) parts.push(`<rect x="0" y="0" width="${sx(trainEnd)}" height="${H}" fill="rgba(63,185,80,0.15)"/>`);
+  if (trainEnd !== undefined) {
+    const x0 = Number(sx(trainStart));
+    const width = (Number(sx(trainEnd)) - x0).toFixed(1);
+    parts.push(`<rect x="${x0.toFixed(1)}" y="0" width="${width}" height="${H}" fill="rgba(63,185,80,0.15)"/>`);
+  }
   if (thresholds) {
     for (const [v, c] of [[thresholds.warning_threshold, "#f0a33a"], [thresholds.anomaly_threshold, "#ef4444"]] as const) {
       parts.push(`<line x1="0" x2="${W}" y1="${sy(v)}" y2="${sy(v)}" stroke="${c}" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>`);
@@ -236,7 +243,13 @@ function methodCard(row: ReportRow, r: MethodResult, input: ReportInput): string
     `${t(L, "colAnomThr")}: ${num(row.applied.anomaly_threshold)}${row.adjusted ? ` (${t(L, "colAdjusted")})` : ""}`,
     `${t(L, "colFitMs")}: ${num(row.fitMs, 1)}`,
   ];
-  const chart = svgSparkline(r.scores, { width: 1000, height: 90, trainEnd: r.train_end_index, thresholds: row.applied });
+  const chart = svgSparkline(r.scores, {
+    width: 1000,
+    height: 90,
+    trainStart: r.train_start_index ?? 0,
+    trainEnd: r.train_end_index,
+    thresholds: row.applied,
+  });
   const about = meta ? `<p>${escapeHtml(localized(meta.summary, L))}</p>` : "";
   return `<div class="card">${head}<div class="kv">${facts.map(escapeHtml).join(" ・ ")}</div>${chart}${about}<div class="kv">${escapeHtml(`${t(L, "colParams")}: ${row.params}`)}</div></div>`;
 }
@@ -247,13 +260,20 @@ export function htmlReport(input: ReportInput): string {
   const { series } = input;
   const rows = buildReportRows(input);
   const trainEnd = trainSplitIndex(series.n_samples, input.trainRatio);
-  const pct = Math.round(input.trainRatio * 1000) / 10;
+  const startRatio = input.trainStartRatio ?? 0;
+  const trainStart = trainStartIndex(series.n_samples, startRatio, trainEnd);
+  const pct = (ratio: number) => Math.round(ratio * 1000) / 10;
   const meta = [
     [t(L, "repGenerated"), formatDate(input.generatedAt)],
     [t(L, "repDataFile"), fileName(input.csvPath)],
     [t(L, "repSamples"), series.n_samples.toLocaleString("en-US")],
     [t(L, "repFeatures"), series.feature_columns.join(", ")],
-    [t(L, "repTrainRange"), t(L, "repTrainRangeValue", { pct, n: trainEnd.toLocaleString("en-US") })],
+    [t(L, "repTrainRange"), t(L, "repTrainRangeValue", {
+      start: pct(startRatio),
+      end: pct(input.trainRatio),
+      a: trainStart.toLocaleString("en-US"),
+      b: trainEnd.toLocaleString("en-US"),
+    })],
   ];
   // The method id and parameters are shown in the per-method cards instead.
   const shown = SUMMARY_COLUMNS.map((k, i) => [k, i] as const).filter(([k]) => k !== "colId" && k !== "colParams");
@@ -268,7 +288,7 @@ export function htmlReport(input: ReportInput): string {
       return `<tr>${tds.join("")}</tr>`;
     })
     .join("");
-  const signal = svgSparkline(series.values[0], { width: 1000, height: 120, trainEnd });
+  const signal = svgSparkline(series.values[0], { width: 1000, height: 120, trainStart, trainEnd });
   const cards = rows.map((row, i) => methodCard(row, input.results[i], input)).join("");
   return `<!DOCTYPE html>
 <html lang="${L}"><head><meta charset="utf-8"><title>${escapeHtml(`${t(L, "repTitle")} - ${fileName(input.csvPath)}`)}</title><style>${STYLE}</style></head>

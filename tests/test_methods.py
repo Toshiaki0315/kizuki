@@ -99,3 +99,32 @@ def test_method_files_are_named_after_their_display_name():
     for cls in discover_methods().values():
         module_file = Path(__import__("sys").modules[cls.__module__].__file__)
         assert module_file.name == f"{cls.METADATA.name_ja}.py", cls.METADATA.id
+
+
+def test_training_range_can_start_after_the_beginning():
+    """train_start_ratio skips a warm-up: only X[start:end] trains the model and thresholds."""
+    import numpy as np
+    from methods.base import compute_auto_thresholds, train_start_index
+
+    rng = np.random.default_rng(0)
+    X = rng.normal(0.0, 1.0, (1000, 1))
+    X[:200] += 50.0  # warm-up far away from the normal level
+    cls = discover_methods()["zscore"]
+
+    result = cls().fit_and_detect(X, train_ratio=0.5, train_start_ratio=0.2)
+    assert (result["train_start_index"], result["train_end_index"]) == (200, 500)
+    assert result["train_start_ratio"] == 0.2
+
+    ref = cls()
+    ref.fit(X[200:500])
+    expected = compute_auto_thresholds(np.asarray(ref.score(X))[200:500])
+    assert result["auto_thresholds"] == expected
+    assert train_start_index(1000, 0.0, 500) == 0
+
+
+def test_train_start_index_keeps_at_least_ten_training_points():
+    from methods.base import train_start_index
+
+    assert train_start_index(1000, 0.2, 500) == 200
+    assert train_start_index(1000, 0.495, 500) == 490
+    assert train_start_index(1000, -0.5, 500) == 0

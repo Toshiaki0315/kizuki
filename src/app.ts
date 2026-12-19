@@ -15,7 +15,7 @@ import { coerceParam, formatParam } from "./lib/params";
 import { labelSegments, mergeSegments } from "./lib/segments";
 import { createStore } from "./lib/store";
 import { defaultReportName, htmlReport, pointsCsv, summaryCsv, type ReportInput, type ReportKind } from "./lib/report";
-import { percentToRatio, trainSplitIndex } from "./lib/train";
+import { adjustTrainPercents, percentToRatio, startToRatio, suggestedPercents, trainIndices, type TrainPercents } from "./lib/train";
 import type { Locale, MethodMetadata, MethodResult, MethodResultOk, PythonStatus, SampleFile, Series, Thresholds } from "./types";
 import { createScoreChart, createSignalChart, type ScoreChart, type ScoreOverlay, type SignalChart } from "./ui/charts";
 import { clear, el } from "./ui/dom";
@@ -26,6 +26,10 @@ import { buildSetupPanel } from "./ui/setupGuide";
 import { buildSummaryTable } from "./ui/summary";
 
 type Tab = "signal" | "matrix" | "guide";
+/** auto/default: as suggested by the engine on CSV load; manual: edited by the user. */
+type TrainMode = "auto" | "default" | "manual";
+
+const DEFAULT_TRAIN: TrainPercents = { start: 0, end: 30 };
 
 interface AppState {
   locale: Locale;
@@ -33,7 +37,8 @@ interface AppState {
   methods: MethodMetadata[];
   csvPath: string | null;
   series: Series | null;
-  trainPercent: number;
+  train: TrainPercents;
+  trainMode: TrainMode;
   selected: string[];
   results: Record<string, MethodResult>;
   params: Record<string, Record<string, unknown>>;
@@ -54,7 +59,8 @@ const store = createStore<AppState>({
   methods: [],
   csvPath: null,
   series: null,
-  trainPercent: 30,
+  train: DEFAULT_TRAIN,
+  trainMode: "default",
   selected: DEFAULT_SELECTION,
   results: {},
   params: {},
@@ -68,7 +74,8 @@ const store = createStore<AppState>({
 });
 
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
-const ratio = (s: AppState) => percentToRatio(s.trainPercent);
+const ratio = (s: AppState) => percentToRatio(s.train.end);
+const startRatio = (s: AppState) => startToRatio(s.train.start);
 const metasById = (s: AppState) => Object.fromEntries(s.methods.map((m) => [m.id, m]));
 
 /** Ran results of the selected methods, in sidebar order. */
@@ -100,8 +107,19 @@ async function withBusy(message: string, task: () => Promise<void>): Promise<voi
 async function loadCsv(path: string): Promise<void> {
   await withBusy(t(store.get().locale, "loadingData"), async () => {
     const series = await api.loadSeries(path);
-    store.set({ csvPath: path, series, results: {}, overrides: {} });
+    store.set({ csvPath: path, series, results: {}, overrides: {}, ...suggestedTrain(series) });
   });
+}
+
+function suggestedTrain(series: Series | null): Pick<AppState, "train" | "trainMode"> {
+  const r = series?.train_range;
+  return r ? { train: suggestedPercents(r), trainMode: r.mode } : { train: DEFAULT_TRAIN, trainMode: "default" };
+}
+
+function setTrain(edit: Partial<TrainPercents>): void {
+  const s = store.get();
+  const train = adjustTrainPercents(s.train, edit);
+  if (train.start !== s.train.start || train.end !== s.train.end) store.set({ train, trainMode: "manual" });
 }
 
 async function runCompare(ids: string[]): Promise<void> {
@@ -109,7 +127,7 @@ async function runCompare(ids: string[]): Promise<void> {
   if (!s.csvPath || ids.length === 0) return;
   await withBusy(t(s.locale, "running", { n: ids.length }), async () => {
     const params = Object.fromEntries(ids.filter((id) => s.params[id]).map((id) => [id, s.params[id]]));
-    const out = await api.compare(s.csvPath as string, ids, ratio(s), params);
+    const out = await api.compare(s.csvPath as string, ids, ratio(s), params, startRatio(s));
     const cur = store.get();
     const results = { ...cur.results, ...Object.fromEntries(out.results.map((r) => [r.method_id, r])) };
     const overrides = Object.fromEntries(Object.entries(cur.overrides).filter(([id]) => !ids.includes(id)));
@@ -170,6 +188,7 @@ async function exportReport(kind: ReportKind): Promise<void> {
     csvPath: s.csvPath,
     series: s.series,
     trainRatio: ratio(s),
+    trainStartRatio: startRatio(s),
     results,
     metas: metasById(s),
     overrides: s.overrides,
@@ -203,10 +222,17 @@ const ui = {
   sidebarTitle: el("h2", { class: "sidebar-title" }),
   trainTitle: el("div", { class: "train-title" }),
   trainSub: el("div", { class: "muted small" }),
-  trainValue: el("div", { class: "train-value" }),
+  trainValue: el("span", { class: "train-value" }),
+  trainBadge: el("span", { class: "train-badge" }),
   trainNote: el("div", { class: "muted small" }),
-  trainNumber: el("input", { class: "num", attrs: { type: "number", min: "1", max: "99", step: "0.5" } }),
-  trainSlider: el("input", { class: "slider green", attrs: { type: "range", min: "1", max: "99", step: "0.5" } }),
+  trainStartLabel: el("label", { class: "small train-label" }),
+  trainStartNumber: el("input", { class: "num", attrs: { type: "number", min: "0", max: "94", step: "1" } }),
+  trainStartSlider: el("input", { class: "slider green", attrs: { type: "range", min: "0", max: "99", step: "1" } }),
+  trainEndLabel: el("label", { class: "small train-label" }),
+  trainEndNumber: el("input", { class: "num", attrs: { type: "number", min: "5", max: "99", step: "1" } }),
+  trainEndSlider: el("input", { class: "slider green", attrs: { type: "range", min: "0", max: "99", step: "1" } }),
+  trainReason: el("div", { class: "muted small train-reason" }),
+  trainReset: el("button", { class: "btn small" }),
   methodsTitle: el("div", { class: "panel-title" }),
   methodList: el("div", { class: "method-list" }),
   tabs: el("div", { class: "tabs" }),
@@ -240,9 +266,14 @@ function buildLayout(): void {
   ui.compareBtn.addEventListener("click", () => void compareAll());
   ui.langJa.addEventListener("click", () => store.set({ locale: "ja" }));
   ui.langEn.addEventListener("click", () => store.set({ locale: "en" }));
-  const onTrain = (ev: Event) => store.set({ trainPercent: Number((ev.target as HTMLInputElement).value) });
-  ui.trainSlider.addEventListener("input", onTrain);
-  ui.trainNumber.addEventListener("change", onTrain);
+  const value = (ev: Event) => Number((ev.target as HTMLInputElement).value);
+  const onStart = (ev: Event) => setTrain({ start: value(ev) });
+  const onEnd = (ev: Event) => setTrain({ end: value(ev) });
+  ui.trainStartSlider.addEventListener("input", onStart);
+  ui.trainStartNumber.addEventListener("change", onStart);
+  ui.trainEndSlider.addEventListener("input", onEnd);
+  ui.trainEndNumber.addEventListener("change", onEnd);
+  ui.trainReset.addEventListener("click", () => store.set(suggestedTrain(store.get().series)));
 
   const header = el("header", { class: "topbar" }, [
     el("div", { class: "topbar-main" }, [
@@ -261,10 +292,14 @@ function buildLayout(): void {
     el("div", { class: "card train-card" }, [
       ui.trainTitle,
       ui.trainSub,
-      ui.trainValue,
+      el("div", { class: "row train-value-row" }, [ui.trainValue, ui.trainBadge]),
       ui.trainNote,
-      el("div", { class: "row" }, [ui.trainNumber, el("span", { text: "%" })]),
-      ui.trainSlider,
+      el("div", { class: "row" }, [ui.trainStartLabel, ui.trainStartNumber, el("span", { text: "%" })]),
+      ui.trainStartSlider,
+      el("div", { class: "row" }, [ui.trainEndLabel, ui.trainEndNumber, el("span", { text: "%" })]),
+      ui.trainEndSlider,
+      ui.trainReason,
+      ui.trainReset,
     ]),
     el("div", { class: "card methods-card" }, [ui.methodsTitle, ui.methodList]),
   ]);
@@ -289,8 +324,9 @@ function buildLayout(): void {
 
 let signalChart: SignalChart | null = null;
 let scoreChart: ScoreChart | null = null;
-const signalOverlay = { trainEnd: 0, trainLabel: "", segments: [] as ReturnType<typeof labelSegments> };
+const signalOverlay = { trainStart: 0, trainEnd: 0, trainLabel: "", segments: [] as ReturnType<typeof labelSegments> };
 const scoreOverlay: ScoreOverlay = {
+  trainStart: 0,
   trainEnd: 0,
   trainLabel: "",
   segments: [],
@@ -361,15 +397,8 @@ function renderHeader(s: AppState): void {
 
 function renderSidebar(s: AppState): void {
   const L = s.locale;
-  const n = s.series?.n_samples ?? 0;
-  const trainEnd = n ? trainSplitIndex(n, ratio(s)) : 0;
   ui.sidebarTitle.textContent = t(L, "sidebarTitle");
-  ui.trainTitle.textContent = `▭ ${t(L, "trainRange")}`;
-  ui.trainSub.textContent = t(L, "trainRangeSub");
-  ui.trainValue.textContent = t(L, "trainRangeValue", { pct: s.trainPercent, n: trainEnd.toLocaleString("en-US") });
-  ui.trainNote.textContent = t(L, "trainRangeNote");
-  ui.trainSlider.value = String(s.trainPercent);
-  if (document.activeElement !== ui.trainNumber) ui.trainNumber.value = String(s.trainPercent);
+  renderTrainCard(s);
   ui.methodsTitle.textContent = methodListTitle(s.methods.length, L);
   if (changed("methodList", [s.methods, s.selected, s.active, L])) {
     renderMethodList(
@@ -383,6 +412,39 @@ function renderSidebar(s: AppState): void {
       },
     );
   }
+}
+
+const MODE_KEY = { auto: "trainModeAuto", default: "trainModeDefault", manual: "trainModeManual" } as const;
+
+function trainRange(s: AppState): { start: number; end: number } {
+  const n = s.series?.n_samples ?? 0;
+  return n ? trainIndices(n, s.train) : { start: 0, end: 0 };
+}
+
+function renderTrainCard(s: AppState): void {
+  const L = s.locale;
+  const { start, end } = trainRange(s);
+  const fmt = (v: number) => v.toLocaleString("en-US");
+  ui.trainTitle.textContent = `▭ ${t(L, "trainRange")}`;
+  ui.trainSub.textContent = t(L, "trainRangeSub");
+  ui.trainValue.textContent = t(L, "trainRangeValue", { start: s.train.start, end: s.train.end, a: fmt(start), b: fmt(end) });
+  ui.trainBadge.textContent = t(L, MODE_KEY[s.trainMode]);
+  ui.trainBadge.className = `train-badge ${s.trainMode}`;
+  ui.trainNote.textContent = t(L, "trainRangeNote");
+  ui.trainStartLabel.textContent = t(L, "trainStart");
+  ui.trainEndLabel.textContent = t(L, "trainEnd");
+  ui.trainStartSlider.value = String(s.train.start);
+  ui.trainEndSlider.value = String(s.train.end);
+  if (document.activeElement !== ui.trainStartNumber) ui.trainStartNumber.value = String(s.train.start);
+  if (document.activeElement !== ui.trainEndNumber) ui.trainEndNumber.value = String(s.train.end);
+  const suggestion = s.series?.train_range;
+  const manual = s.trainMode === "manual";
+  const suggested = suggestion && manual ? `${t(L, "trainSuggested", { start: suggestion.start_percent, end: suggestion.end_percent })}\n` : "";
+  ui.trainReason.textContent = suggestion ? `${suggested}${localized(suggestion.reason, L)}` : "";
+  ui.trainReason.classList.toggle("hidden", !suggestion);
+  ui.trainBadge.title = suggestion ? localized(suggestion.reason, L) : "";
+  ui.trainReset.textContent = t(L, "trainResetAuto");
+  ui.trainReset.classList.toggle("hidden", !manual || !s.series);
 }
 
 function renderTabs(s: AppState): void {
@@ -441,7 +503,7 @@ function renderSignal(s: AppState): void {
   const L = s.locale;
   const series = s.series;
   const n = series?.n_samples ?? 0;
-  const trainEnd = n ? trainSplitIndex(n, ratio(s)) : 0;
+  const train = trainRange(s);
   ui.signalTitle.textContent = series && s.csvPath ? t(L, "sensorData", { name: fileName(s.csvPath).replace(/\.csv$/i, ""), n: n.toLocaleString("en-US") }) : "";
   if (changed("legend", [L])) {
     clear(ui.legend);
@@ -454,8 +516,14 @@ function renderSignal(s: AppState): void {
 
   const r = activeResult(s);
   const evaluation = r ? evaluateResult(r, s.overrides) : null;
-  signalOverlay.trainEnd = trainEnd;
-  signalOverlay.trainLabel = t(L, "trainingBand", { n: trainEnd.toLocaleString("en-US") });
+  signalOverlay.trainStart = train.start;
+  signalOverlay.trainEnd = train.end;
+  signalOverlay.trainLabel = t(L, "trainingBand", {
+    a: train.start.toLocaleString("en-US"),
+    b: train.end.toLocaleString("en-US"),
+    pct: s.train.end - s.train.start,
+    mode: t(L, MODE_KEY[s.trainMode]),
+  });
   // Merge nearby flags so the background shows regions instead of thin stripes.
   const maxGap = Math.max(3, Math.round(n * 0.003));
   signalOverlay.segments = evaluation ? mergeSegments(labelSegments(evaluation.labels), maxGap) : [];
@@ -490,12 +558,13 @@ function renderScore(s: AppState, r: MethodResultOk | null): void {
     if (s.active) select.value = s.active;
     ui.scoreHeader.append(el("h3", { class: "chart-title", text: t(L, "scoreTitle") }), ok.length ? select : el("span"));
   }
-  const stale = orderedResults(s).some((x) => isStale(x, ratio(s)));
+  const stale = orderedResults(s).some((x) => isStale(x, ratio(s), startRatio(s)));
   ui.stale.classList.toggle("hidden", !stale);
   ui.stale.textContent = t(L, "staleNotice");
 
   if (r) {
     scoreOverlay.thresholds = effectiveThresholds(r, s.overrides);
+    scoreOverlay.trainStart = r.train_start_index ?? 0;
     scoreOverlay.trainEnd = r.train_end_index;
     scoreOverlay.warningLabel = (v) => t(L, "warningLine", { v });
     scoreOverlay.anomalyLabel = (v) => t(L, "anomalyLine", { v });
@@ -603,7 +672,7 @@ function renderBottom(s: AppState): void {
 }
 
 function renderMatrix(s: AppState): void {
-  if (s.tab !== "matrix" || !changed("matrix", [s.results, s.selected, s.overrides, s.active, s.methods, s.locale, s.trainPercent])) return;
+  if (s.tab !== "matrix" || !changed("matrix", [s.results, s.selected, s.overrides, s.active, s.methods, s.locale, s.train])) return;
   const L = s.locale;
   const results = orderedResults(s);
   clear(ui.matrixTab);
@@ -616,6 +685,7 @@ function renderMatrix(s: AppState): void {
             metas: metasById(s),
             overrides: s.overrides,
             trainRatio: ratio(s),
+            trainStartRatio: startRatio(s),
             active: s.active,
             locale: L,
             onSelect: (id) => store.set({ active: id, tab: "signal" }),

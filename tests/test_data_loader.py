@@ -44,3 +44,11 @@ def test_cli_reports_errors_as_json(tmp_path: Path, capsys, content):
         _write(path, content)
     assert main(["--csv", str(path)]) == 1
     assert "error" in json.loads(capsys.readouterr().out)
+
+
+def test_load_series_suggests_a_training_range(tmp_path: Path):
+    csv = _write(tmp_path / "d.csv", "value\n" + "\n".join(str(i % 7) for i in range(50)) + "\n")
+    s = load_series(csv)
+    r = s["train_range"]
+    assert (r["start_percent"], r["end_percent"], r["mode"]) == (0, 30, "default")
+    assert r["reason"]["ja"]

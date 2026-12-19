@@ -51,6 +51,8 @@ export interface MethodResultOk extends MethodResultBase {
   status: "ok";
   train_ratio: number;
   train_end_index: number;
+  train_start_ratio: number;
+  train_start_index: number;
   params: Record<string, unknown>;
   auto_thresholds: Thresholds;
   applied_thresholds: Thresholds;
@@ -72,6 +74,8 @@ export interface ComparisonResult {
   n_features: number;
   train_ratio: number;
   train_end_index: number;
+  train_start_ratio: number;
+  train_start_index: number;
   feature_columns: string[];
   results: MethodResult[];
 }
@@ -81,6 +85,8 @@ export interface Series {
   feature_columns: string[];
   timestamps: string[] | null;
   values: number[][];
+  /** Suggested normal training range; older engines may omit it. */
+  train_range?: TrainRangeSuggestion;
 }
 
 export interface SampleFile {
@@ -97,4 +103,16 @@ export interface PythonStatus {
   version: string | null;
   message: string | null;
   setup_command: string;
+}
+
+/** Normal training range suggested by methods/train_range.py when a CSV is loaded. */
+export interface TrainRangeSuggestion {
+  start_index: number;
+  end_index: number;
+  start_percent: number;
+  end_percent: number;
+  mode: "auto" | "default";
+  change_index: number | null;
+  warmup_detected: boolean;
+  reason: LocalizedText;
 }

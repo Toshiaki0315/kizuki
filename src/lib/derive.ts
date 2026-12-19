@@ -33,9 +33,12 @@ export function evaluateResult(result: MethodResultOk, overrides: ThresholdOverr
   return evaluate(result.scores, thr.warning_threshold, thr.anomaly_threshold);
 }
 
-/** A result is stale when the training range changed after it was computed. */
-export function isStale(result: MethodResult | undefined, trainRatio: number): boolean {
-  return result?.status === "ok" && Math.abs(result.train_ratio - trainRatio) > 1e-9;
+/** A result is stale when the training range (start or end) changed after it was computed. */
+export function isStale(result: MethodResult | undefined, trainRatio: number, trainStartRatio = 0): boolean {
+  return (
+    result?.status === "ok" &&
+    (Math.abs(result.train_ratio - trainRatio) > 1e-9 || Math.abs((result.train_start_ratio ?? 0) - trainStartRatio) > 1e-9)
+  );
 }
 
 export interface Range {

@@ -252,8 +252,41 @@ body {
   font-weight: 600;
 }
 
-.train-value {
+.train-value-row {
   margin-top: 6px;
+  flex-wrap: wrap;
+}
+
+.train-badge {
+  padding: 1px 7px;
+  border-radius: 10px;
+  font-size: 11px;
+  cursor: help;
+}
+
+.train-badge.auto {
+  background: #2f5f3a;
+  color: #b6f0c2;
+}
+
+.train-badge.default {
+  background: var(--panel-2);
+  color: var(--muted);
+}
+
+.train-badge.manual {
+  background: #5a4520;
+  color: #f7d79a;
+}
+
+.train-label {
+  min-width: 32px;
+}
+
+.train-reason {
+  margin: 6px 0;
+  white-space: pre-line;
+  line-height: 1.4;
 }
 
 .num {

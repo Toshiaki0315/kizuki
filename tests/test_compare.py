@@ -232,3 +232,29 @@ def test_cli_validates_inputs_like_run_method(tmp_path: Path, capsys, extra, fra
     code = main(["--csv", str(csv), "--methods", "zscore", *extra])
     assert code == 1
     assert fragment in json.loads(capsys.readouterr().out)["error"]
+
+
+def test_compare_trains_every_method_on_the_same_shifted_range():
+    X = _make_data()
+    out = compare_methods(X, method_ids=["zscore", "iqr"], train_ratio=0.6, train_start_ratio=0.2)
+    assert (out["train_start_index"], out["train_end_index"]) == (50, 150)
+    assert out["train_start_ratio"] == 0.2
+    for r in out["results"]:
+        assert (r["train_start_index"], r["train_end_index"]) == (50, 150)
+        scores = np.asarray(r["scores"], dtype=float)
+        assert r["score_stats"]["train"]["max"] == pytest.approx(scores[50:150].max(), abs=1e-6)
+
+
+def test_cli_accepts_train_start(tmp_path: Path, capsys):
+    csv = _write_sample_csv(tmp_path / "s.csv")
+    code = main(["--csv", str(csv), "--methods", "zscore", "--train-start", "0.1", "--train-ratio", "0.5", "--no-series"])
+    assert code == 0
+    assert json.loads(capsys.readouterr().out)["train_start_index"] == 25
+
+
+@pytest.mark.parametrize("start", ["-0.1", "0.5", "0.7"])
+def test_cli_rejects_train_start_outside_the_range(tmp_path: Path, capsys, start):
+    csv = _write_sample_csv(tmp_path / "s.csv")
+    code = main(["--csv", str(csv), "--methods", "zscore", "--train-ratio", "0.5", "--train-start", start])
+    assert code == 1
+    assert "--train-start" in json.loads(capsys.readouterr().out)["error"]

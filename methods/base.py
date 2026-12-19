@@ -37,8 +37,13 @@ def compute_auto_thresholds(
 
 
 def train_split_index(n_samples: int, train_ratio: float) -> int:
-    """Index where the leading normal training range ends (at least 10, at most n_samples - 1)."""
+    """Index where the normal training range ends (at least 10, at most n_samples - 1)."""
     return max(10, min(n_samples - 1, int(n_samples * train_ratio)))
+
+
+def train_start_index(n_samples: int, train_start_ratio: float, end_index: int) -> int:
+    """Index where the normal training range starts, leaving at least 10 training points."""
+    return max(0, min(int(n_samples * train_start_ratio), end_index - 10))
 
 
 def evaluate_thresholds(
@@ -125,14 +130,21 @@ class AnomalyDetectorBase(ABC):
         train_ratio: float = 0.3,
         warning_threshold: Optional[float] = None,
         anomaly_threshold: Optional[float] = None,
+        train_start_ratio: float = 0.0,
     ) -> Dict[str, Any]:
+        """Fit on X[start:end] (the normal training range), score all of X and label it.
+
+        start/end come from train_start_ratio/train_ratio; skipping a warm-up at the beginning
+        keeps transients out of the model and the automatic thresholds.
+        """
         X_arr = np.asarray(X, dtype=float)
         if X_arr.ndim == 1:
             X_arr = X_arr.reshape(-1, 1)
 
         n_samples = len(X_arr)
         split_idx = train_split_index(n_samples, train_ratio)
-        X_train = X_arr[:split_idx]
+        start_idx = train_start_index(n_samples, train_start_ratio, split_idx)
+        X_train = X_arr[start_idx:split_idx]
 
         self.warm_up(X_arr.shape[1])
         t0 = time.perf_counter()
@@ -143,7 +155,7 @@ class AnomalyDetectorBase(ABC):
         scores = np.asarray(self.score(X_arr), dtype=float)
         score_ms = (time.perf_counter() - t1) * 1000.0
 
-        auto_thr = compute_auto_thresholds(scores[:split_idx])
+        auto_thr = compute_auto_thresholds(scores[start_idx:split_idx])
         w_thr = float(warning_threshold) if warning_threshold is not None else auto_thr["warning_threshold"]
         a_thr = float(anomaly_threshold) if anomaly_threshold is not None else auto_thr["anomaly_threshold"]
         labels = evaluate_thresholds(scores, w_thr, a_thr)
@@ -152,6 +164,8 @@ class AnomalyDetectorBase(ABC):
             "method_id": self.METADATA.id,
             "train_ratio": train_ratio,
             "train_end_index": split_idx,
+            "train_start_ratio": train_start_ratio,
+            "train_start_index": start_idx,
             "params": self.params,
             "auto_thresholds": auto_thr,
             "applied_thresholds": {

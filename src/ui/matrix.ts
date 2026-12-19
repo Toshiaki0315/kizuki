@@ -26,7 +26,8 @@ function sparkline(r: MethodResultOk, overrides: ThresholdOverrides): HTMLCanvas
   const sx = (i: number) => (i / Math.max(r.scores.length - 1, 1)) * canvas.width;
   const sy = (v: number) => canvas.height - ((v - lo) / (hi - lo || 1)) * (canvas.height - 2 * dpr) - dpr;
   ctx.fillStyle = COLORS.train;
-  ctx.fillRect(0, 0, sx(r.train_end_index), canvas.height);
+  const x0 = sx(r.train_start_index ?? 0);
+  ctx.fillRect(x0, 0, sx(r.train_end_index) - x0, canvas.height);
   ctx.strokeStyle = COLORS.anomaly;
   ctx.setLineDash([3 * dpr, 2 * dpr]);
   ctx.beginPath();
@@ -47,13 +48,14 @@ export interface MatrixInput {
   metas: Record<string, MethodMetadata>;
   overrides: ThresholdOverrides;
   trainRatio: number;
+  trainStartRatio?: number;
   active: string | null;
   locale: Locale;
   onSelect(id: string): void;
 }
 
 export function buildMatrixTable(input: MatrixInput): HTMLTableElement {
-  const { results, metas, overrides, trainRatio, active, locale, onSelect } = input;
+  const { results, metas, overrides, trainRatio, trainStartRatio = 0, active, locale, onSelect } = input;
   const head = [
     "colMethod", "colStatus", "colSeries", "colWarning", "colAnomaly", "colFit", "colScore", "colThresholds", "colTrainP99", "colAllMax",
   ] as const;
@@ -63,7 +65,7 @@ export function buildMatrixTable(input: MatrixInput): HTMLTableElement {
       return el("tr", {}, [name, el("td", { class: "error-cell", text: `${t(locale, "statusError")}: ${r.error}`, attrs: { colspan: "9" } })]);
     }
     const { counts } = evaluateResult(r, overrides);
-    const status = isStale(r, trainRatio) ? t(locale, "statusStale") : t(locale, "statusOk");
+    const status = isStale(r, trainRatio, trainStartRatio) ? t(locale, "statusStale") : t(locale, "statusOk");
     const auto = r.auto_thresholds;
     return el("tr", { class: r.method_id === active ? "active" : "", on: { click: () => onSelect(r.method_id) } }, [
       name,

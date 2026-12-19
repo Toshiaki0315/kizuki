@@ -22,6 +22,8 @@ export function ok(id: string, scores: number[] = [0, 1, 2, 3, 4], ratio = 0.3):
     status: "ok",
     train_ratio: ratio,
     train_end_index: 2,
+    train_start_ratio: 0,
+    train_start_index: 0,
     params: { eps: 1e-6 },
     auto_thresholds: { warning_threshold: 2, anomaly_threshold: 3 },
     applied_thresholds: { warning_threshold: 2, anomaly_threshold: 3 },
