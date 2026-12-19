@@ -1,19 +1,38 @@
-.PHONY: dev app dmg test test-py test-ts test-rs lint setup-py check-licenses
+.PHONY: dev app dmg test test-py test-ts test-rs lint setup setup-py setup-js check-licenses clean-bundle
 
-dev:
-	npm run tauri dev
+BUNDLE_DIR := src-tauri/target/release/bundle
 
-app:
-	npm run tauri build -- --bundles app
-	codesign --force --deep --sign - src-tauri/target/release/bundle/macos/Kizuki.app
+# Install Node packages only when package.json / package-lock.json changed.
+node_modules/.package-lock.json: package.json $(wildcard package-lock.json)
+	npm install
+	@touch $@
 
-dmg:
-	npm run tauri build -- --bundles dmg
+setup: setup-py setup-js
+
+setup-js: node_modules/.package-lock.json
 
 setup-py:
 	python3 -m venv .venv
 	.venv/bin/pip install --upgrade pip
 	.venv/bin/pip install -r methods/requirements.txt
+
+# Run the Tauri v2 app with Vite hot reload.
+dev: setup-js
+	npm run tauri dev
+
+# Build Kizuki.app (ad-hoc signed via bundle.macOS.signingIdentity "-").
+app: setup-js
+	npm run tauri build -- --bundles app
+	codesign --verify --verbose $(BUNDLE_DIR)/macos/Kizuki.app
+	@echo "Built: $(BUNDLE_DIR)/macos/Kizuki.app"
+
+# Build the distributable disk image.
+dmg: setup-js
+	npm run tauri build -- --bundles dmg
+	@ls -1 $(BUNDLE_DIR)/dmg/*.dmg
+
+clean-bundle:
+	rm -rf $(BUNDLE_DIR)
 
 test-py:
 	.venv/bin/python -m pytest tests/ --cov=methods --cov-report=term-missing

@@ -34,3 +34,6 @@ secrets.*
 # Local PoC data
 tmp/
 exports/
+
+# Tauri generated schemas
+src-tauri/gen/

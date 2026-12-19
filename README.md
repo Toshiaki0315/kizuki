@@ -42,10 +42,21 @@ make setup-py
 # 2. Python テスト実行
 make test-py
 
-# 3. Node パッケージ導入 & 開発起動 (Tauri v2 セットアップ後)
-npm install
+# 3. 開発起動 (初回は npm install と Rust ビルドを自動実行)
 make dev
 ```
+
+前提: Node.js / npm、Rust (cargo)、Xcode Command Line Tools。
+
+| コマンド | 内容 | 出力先 |
+| --- | --- | --- |
+| `make dev` | Vite のホットリロード付きで Tauri アプリを起動 | — |
+| `make app` | リリースビルドの `.app` を作成し、ad-hoc 署名を検証 | `src-tauri/target/release/bundle/macos/Kizuki.app` |
+| `make dmg` | 配布用ディスクイメージを作成 | `src-tauri/target/release/bundle/dmg/Kizuki_<version>_aarch64.dmg` |
+| `make setup` | Python と Node の依存をまとめて導入 | — |
+| `make clean-bundle` | ビルド済みバンドルを削除 | — |
+
+ad-hoc 署名のため Apple の公証は行っていません。他の Mac で初回起動するときは、Finder で右クリック →「開く」を選んでください。アプリアイコンの元画像は `src-tauri/icons/app-icon.svg` で、`npx tauri icon src-tauri/icons/app-icon.svg -o src-tauri/icons` を実行すると各サイズのアイコンを再生成できます。
 
 ## ライセンス / License
 MIT License（想定）。各依存ライブラリのライセンス確認手順は `SECURITY_AND_LICENSES.md` を参照してください。
