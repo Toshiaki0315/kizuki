@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCount, formatMs, formatNumber } from "../lib/format";
+import { formatCount, formatMs, formatNumber, splitTabLabel } from "../lib/format";
 
 describe("format", () => {
   it("formats counts with the locale's unit", () => {
@@ -16,5 +16,12 @@ describe("format", () => {
     expect(formatNumber(0.72)).toBe("0.720");
     expect(formatNumber(2345.678)).toBe("2,345.68");
     expect(formatNumber(-36.37427)).toBe("-36.374");
+  });
+});
+
+describe("splitTabLabel", () => {
+  it("separates the English name in parentheses, which narrow windows leave out", () => {
+    expect(splitTabLabel("波形・スコア分析 (Signal & Score Analysis)")).toEqual({ main: "波形・スコア分析", sub: "(Signal & Score Analysis)" });
+    expect(splitTabLabel("Comparison Matrix")).toEqual({ main: "Comparison Matrix", sub: null });
   });
 });

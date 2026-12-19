@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # Build the distributable Kizuki DMG from a signed Kizuki.app and verify it.
 #
-# Usage: make_dmg.sh APP_PATH OUTPUT_DMG
+# Usage: make_dmg.sh APP_PATH OUTPUT_DMG VERSION
 #
 # The image uses APFS, which keeps file names exactly as they were signed. HFS+ (the
 # filesystem of Tauri's own DMG) rewrites Japanese names such as "ヒストグラム法 (HBOS).py"
 # into decomposed Unicode, which breaks the app's code signature after it is copied out.
 set -euo pipefail
 
-APP="${1:?usage: make_dmg.sh APP_PATH OUTPUT_DMG}"
-OUT="${2:?usage: make_dmg.sh APP_PATH OUTPUT_DMG}"
+USAGE="usage: make_dmg.sh APP_PATH OUTPUT_DMG VERSION"
+APP="${1:?$USAGE}"
+OUT="${2:?$USAGE}"
+VERSION="${3:?$USAGE}"
+CHECK="$(dirname "${BASH_SOURCE[0]}")/check_bundle.sh"
 [[ -d "$APP" ]] || { echo "App not found: $APP" >&2; exit 1; }
 
 # macOS 26 and later deprecate `hdiutil create/attach/detach` in favour of
@@ -40,6 +43,7 @@ trap cleanup EXIT
 mkdir -p "$WORK/stage"
 ditto "$APP" "$WORK/stage/Kizuki.app"
 ln -s /Applications "$WORK/stage/Applications"
+bash "$CHECK" "$APP" "$VERSION" "$WORK/stage"
 
 mkdir -p "$(dirname "$OUT")"
 rm -f "$OUT"
@@ -52,4 +56,5 @@ ditto "$MOUNT/Kizuki.app" "$WORK/installed/Kizuki.app"
 detach_image "$MOUNT"
 codesign --verify --deep --strict "$WORK/installed/Kizuki.app"
 echo "Verified signature of the app copied from the DMG."
+bash "$CHECK" "$WORK/installed/Kizuki.app" "$VERSION"
 echo "$OUT"

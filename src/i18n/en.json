@@ -206,5 +206,12 @@
   "crossSkipped": "Left out, as they cannot be evaluated (no ground truth, or no anomaly outside the training range): {names}",
   "crossRunning": "Evaluating across datasets…",
   "crossProgress": "{dataset}: {method}",
-  "crossCancelled": "The evaluation across datasets was cancelled."
+  "crossCancelled": "The evaluation across datasets was cancelled.",
+  "recoverTitle": "Restore unsaved work",
+  "recoverMessage": "Kizuki ended last time with work that was not saved ({name}, {time}). Restore it?\nChoosing “Don't Restore” discards that work.",
+  "recoverRestore": "Restore",
+  "recoverDiscard": "Don't Restore",
+  "recovering": "Restoring the last work…",
+  "recovered": "The last work was restored. Save it as a project to keep it.",
+  "recoverFailed": "The last work could not be restored: {reason}"
 }

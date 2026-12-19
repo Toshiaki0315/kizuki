@@ -206,5 +206,12 @@
   "crossSkipped": "評価できないため除外したデータ (正解ラベルがない、または学習範囲の外に異常がない): {names}",
   "crossRunning": "データセット横断評価を実行中…",
   "crossProgress": "{dataset}: {method}",
-  "crossCancelled": "データセット横断評価を中止しました。"
+  "crossCancelled": "データセット横断評価を中止しました。",
+  "recoverTitle": "保存していない作業の復元",
+  "recoverMessage": "前回、保存しないまま終了した作業があります ({name}、{time})。復元しますか？\n「復元しない」を選ぶと、この作業は破棄されます。",
+  "recoverRestore": "復元する",
+  "recoverDiscard": "復元しない",
+  "recovering": "前回の作業を復元しています…",
+  "recovered": "前回の作業を復元しました。残すにはプロジェクトとして保存してください。",
+  "recoverFailed": "前回の作業を復元できませんでした: {reason}"
 }

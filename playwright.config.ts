@@ -8,7 +8,8 @@ const useChrome = !process.env.CI && existsSync("/Applications/Google Chrome.app
 /**
  * GUI tests: the real frontend (Vite) in a browser, with Tauri's IPC answered by e2e/backend.ts,
  * which runs the real Python engine. The Rust side has its own unit tests (cargo test).
- * They use the installed Google Chrome when present; CI installs Playwright's Chromium.
+ * They run in Chromium (the installed Google Chrome when present) and in WebKit, the engine of
+ * the Mac app's window; CI installs Playwright's Chromium and WebKit.
  */
 export default defineConfig({
   testDir: "e2e",
@@ -26,7 +27,11 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 }, channel: useChrome ? "chrome" : undefined } }],
+  projects: [
+    { name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 }, channel: useChrome ? "chrome" : undefined } },
+    // The engine the Mac app draws with (WKWebView): layout, form controls and dates as in Safari.
+    { name: "webkit", use: { ...devices["Desktop Safari"], viewport: { width: 1440, height: 900 } } },
+  ],
   webServer: {
     command: `npx vite --port ${PORT} --strictPort`,
     url: `http://localhost:${PORT}/e2e/app.html`,

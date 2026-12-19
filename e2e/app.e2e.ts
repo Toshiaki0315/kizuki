@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "./fixtures";
+import { isRunning, SETUP_COMMAND } from "./backend";
+import { expect, openApp, test } from "./fixtures";
 
 const tab = (name: string) => `.tabs .tab:has-text("${name}")`;
 
@@ -155,6 +156,58 @@ test("every method is evaluated across the labeled samples, with the overfitting
   expect(await app.locator(".sample-select").inputValue()).toBe(before);
 });
 
+test("the evaluation across datasets can be cancelled, and stops Python", async ({ app, backend }) => {
+  backend.streamDelayMs = 300;
+  await app.locator('.tabs .tab:has-text("データセット横断評価")').click();
+  await app.locator(".cross-run").click();
+  const progress = app.locator(".tab-body:not(.hidden) .progress-panel");
+  await expect(progress).toContainText(/[1-9]\d* \/ 60 手法 完了/);
+  // The dataset being evaluated is named with the method.
+  await expect(progress.locator(".progress-current")).toContainText(/実行中: .+-.+: .+/);
+  await progress.locator('button:has-text("中止")').click();
+  await expect(app.locator(".banner.info")).toContainText("データセット横断評価を中止しました");
+  await expect(progress).toBeHidden();
+  await expect(app.locator(".cross-table")).toHaveCount(0);
+  await expect(app.locator(".cross-run")).toBeEnabled();
+  // Every Python run started for it has ended.
+  expect(backend.streamPids.length).toBeGreaterThan(0);
+  await expect.poll(() => backend.streamPids.filter(isRunning)).toEqual([]);
+  // The comparison matrix does not show the run as its own.
+  await app.locator('.tabs .tab:has-text("手法比較マトリクス")').click();
+  await expect(app.locator(".progress-panel")).toHaveCount(0);
+});
+
+test("without the Python environment, the setup steps are shown until it is ready", async ({ page, backend }) => {
+  // Record what is copied: reading the real clipboard needs a permission WebKit cannot grant.
+  await page.addInitScript(() => {
+    const copied: string[] = [];
+    Object.assign(window, { __copied: copied });
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text: string) => void copied.push(text) } });
+  });
+  backend.pythonMissing = "python-env が見つかりません";
+  await openApp(page, backend);
+  const setup = page.locator(".setup-panel");
+  await expect(setup).toBeVisible();
+  await expect(setup.locator(".setup-reason")).toContainText("python-env が見つかりません");
+  await expect(setup.locator(".setup-command")).toHaveText(SETUP_COMMAND);
+  // Nothing else is shown or loaded meanwhile.
+  await expect(page.locator(".tab-body:not(.hidden)")).toHaveCount(0);
+  await setup.locator('button:has-text("コピー")').click();
+  await expect(page.locator(".banner.info")).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { __copied: string[] }).__copied)).toEqual([SETUP_COMMAND]);
+
+  // Still missing: the panel stays. Once set up, "check again" loads the app.
+  expect(backend.pythonChecks).toBe(1);
+  await setup.locator('button:has-text("再確認")').click();
+  await expect.poll(() => backend.pythonChecks).toBe(2);
+  await expect(setup).toBeVisible();
+  backend.pythonMissing = null;
+  await setup.locator('button:has-text("再確認")').click();
+  await expect(setup).toBeHidden();
+  await expect(page.locator(".train-badge")).toHaveText("自動推定");
+  await expect(page.locator(".sample-select")).toHaveValue(/CNCフライス盤-振動\.csv$/);
+});
+
 test("a project saves the work and opens it again", async ({ app, backend }) => {
   // Manual training range, a ground truth and one result.
   await app.locator(".train-card input[type=number]").first().fill("3");
@@ -226,6 +279,56 @@ test("unsaved work is kept unless the user chooses otherwise", async ({ app, bac
   backend.nextMessage = "保存しない";
   await backend.requestLeave(app, "quit");
   await expect.poll(() => backend.left).toEqual(["quit"]);
+});
+
+test("work left unsaved when the app ends without asking is offered back on the next launch", async ({ app, backend }) => {
+  const threshold = app.locator(".threshold-card");
+  // A fresh start with nothing left over asks nothing and writes nothing.
+  expect(backend.messages).toEqual([]);
+  expect(backend.recovery).toBeNull();
+
+  // Unsaved work is written to the recovery file shortly after it changes.
+  await app.locator(".method-picker button").click();
+  await expect(threshold).not.toHaveClass(/disabled/);
+  await expect.poll(() => backend.recovery, { timeout: 10_000 }).not.toBeNull();
+  expect(JSON.parse(backend.recovery!).results.zscore.status).toBe("ok");
+
+  // macOS ends the app without asking (Dock → Quit): on the next launch it is offered back.
+  backend.nextMessage = "復元する";
+  await app.reload();
+  await expect.poll(() => backend.messages.at(-1) ?? "").toContain("保存しないまま終了した作業があります (CNCフライス盤-振動.csv、");
+  await expect(app.locator(".banner.info")).toContainText("前回の作業を復元しました");
+  await expect(threshold).not.toHaveClass(/disabled/);
+  await expect(app.locator(".method-select option:checked")).toHaveText(/✓$/);
+  // Restored, it is still unsaved, and still kept for recovery.
+  await expect.poll(() => backend.unsaved).toBe(true);
+  expect(backend.recovery).not.toBeNull();
+
+  // Saving it as a project removes the recovery file.
+  backend.nextSave = join(backend.outDir, "restored.kizuki");
+  await app.locator('button:has-text("プロジェクトを保存…")').click();
+  await expect(app.locator(".banner.info")).toContainText("保存しました");
+  await expect.poll(() => backend.recovery).toBeNull();
+
+  // "Don't restore" discards it: the app starts as usual.
+  await app.locator(".train-card input[type=number]").first().fill("4");
+  await app.locator(".train-card input[type=number]").first().press("Enter");
+  await expect.poll(() => backend.recovery, { timeout: 10_000 }).not.toBeNull();
+  backend.nextMessage = "復元しない";
+  await app.reload();
+  await expect.poll(() => backend.messages.filter((m) => m.includes("保存しないまま")).length).toBe(2);
+  await expect.poll(() => backend.recovery).toBeNull();
+  await expect(app.locator(".train-badge")).toHaveText("自動推定");
+  await expect(threshold).toHaveClass(/disabled/);
+});
+
+test("quitting with Don't Save leaves nothing to restore", async ({ app, backend }) => {
+  await app.locator(".method-picker button").click();
+  await expect.poll(() => backend.recovery, { timeout: 10_000 }).not.toBeNull();
+  backend.nextMessage = "保存しない";
+  await backend.requestLeave(app, "quit");
+  await expect.poll(() => backend.left).toEqual(["quit"]);
+  expect(backend.recovery).toBeNull();
 });
 
 test("a broken project file is reported, not loaded", async ({ app, backend }) => {

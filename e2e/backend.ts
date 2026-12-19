@@ -47,6 +47,19 @@ function compareArgs(a: Args): string[] {
   ];
 }
 
+/** The command the setup panel offers when Python is missing (as Rust's python_status gives it). */
+export const SETUP_COMMAND = 'bash "/Applications/Kizuki.app/Contents/Resources/scripts/setup_python.sh"';
+
+/** Whether a process (or its group, after a kill) is still running. */
+export function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Stands in for the Rust side (src-tauri/src/lib.rs) during E2E tests. Dialogs answer with
  * the paths a test sets beforehand; saved files go to the test's own output folder.
@@ -63,10 +76,20 @@ export class Backend {
   readonly messages: string[] = [];
   /** What the page last told Rust: is there unsaved work? */
   unsaved = false;
+  /** The recovery file's contents (recovery.rs); it outlives a reload, as the file outlives the app. */
+  recovery: string | null = null;
+  /** How many times the page wrote the recovery file. */
+  recoveryWrites = 0;
   /** Close / quit requests the page let through (leave.rs). */
   readonly left: string[] = [];
   /** Pause before forwarding each progress event, to make a run slow enough to cancel. */
   streamDelayMs = 0;
+  /** What `python_status` reports: set to a reason to act as a Mac without the Python environment. */
+  pythonMissing: string | null = null;
+  /** How many times the page asked for python_status. */
+  pythonChecks = 0;
+  /** Process ids of every Python run started for compare_stream. */
+  readonly streamPids: number[] = [];
   private running: ChildProcess | null = null;
   private streaming = false;
   private cancelled = false;
@@ -86,7 +109,10 @@ export class Backend {
   private async handle(cmd: string, a: Args, page: Page): Promise<unknown> {
     switch (cmd) {
       case "python_status":
-        return { ready: true, python: PYTHON, version: "test", message: null, setup_command: "" };
+        this.pythonChecks += 1;
+        return this.pythonMissing === null
+          ? { ready: true, python: PYTHON, version: "test", message: null, setup_command: "" }
+          : { ready: false, python: "python-env/bin/python", version: null, message: this.pythonMissing, setup_command: SETUP_COMMAND };
       case "list_methods":
         return runPython("run_method", ["--list"]);
       case "list_samples":
@@ -122,6 +148,15 @@ export class Backend {
       case "plugin:dialog|message":
         this.messages.push(String(a.message));
         return this.nextMessage ?? "Cancel";
+      case "save_recovery":
+        this.recovery = String(a.contents);
+        this.recoveryWrites += 1;
+        return null;
+      case "read_recovery":
+        return this.recovery;
+      case "clear_recovery":
+        this.recovery = null;
+        return null;
       case "set_unsaved":
         this.unsaved = Boolean(a.value);
         return null;
@@ -141,6 +176,7 @@ export class Backend {
       detached: true, // own process group, as in src-tauri/src/stream.rs
     });
     this.running = child;
+    if (child.pid) this.streamPids.push(child.pid);
     this.streaming = true;
     this.cancelled = false;
     let done: unknown = null;

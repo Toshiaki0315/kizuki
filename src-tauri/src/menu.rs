@@ -472,6 +472,28 @@ mod tests {
     }
 
     #[test]
+    fn every_app_shortcut_is_unique_and_leaves_the_standard_ones_to_macos() {
+        let shortcuts: Vec<_> = layout("Kizuki")
+            .into_iter()
+            .flat_map(|s| s.items)
+            .filter_map(|item| item.accelerator().map(|a| (item, a)))
+            .collect();
+        let keys: std::collections::HashSet<_> = shortcuts.iter().map(|(_, a)| *a).collect();
+        assert_eq!(keys.len(), shortcuts.len(), "{shortcuts:?}");
+        // Cut, copy, paste, select all, undo, close window, minimize, hide: macOS's own.
+        for taken in ["C", "V", "X", "A", "Z", "W", "M", "H"] {
+            assert!(
+                !keys.contains(format!("CmdOrCtrl+{taken}").as_str()),
+                "{taken}"
+            );
+        }
+        // Settings is in the app menu, as in every Mac app.
+        assert!(layout("Kizuki")[0].items.contains(&Item::Settings));
+        assert_eq!(Item::Settings.accelerator(), Some("CmdOrCtrl+,"));
+        assert_eq!(Item::OpenCsv.accelerator(), Some("CmdOrCtrl+O"));
+    }
+
+    #[test]
     fn separators_have_no_label() {
         assert_eq!(label(Item::Separator, "Kizuki"), None);
     }

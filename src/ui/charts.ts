@@ -93,7 +93,10 @@ function drawTrainBand(u: uPlot, overlay: Overlay, withLabel: boolean): void {
     ctx.font = `${12 * devicePixelRatio}px -apple-system, sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "alphabetic";
-    ctx.fillText(overlay.trainLabel, (x0 + x1) / 2, bbox.top + 16 * devicePixelRatio);
+    // Centred on the band, but never over the axes: a narrow band at an edge would push it out.
+    const half = ctx.measureText(overlay.trainLabel).width / 2 + 4 * devicePixelRatio;
+    const centre = Math.min(Math.max((x0 + x1) / 2, bbox.left + half), bbox.left + bbox.width - half);
+    ctx.fillText(overlay.trainLabel, centre, bbox.top + 16 * devicePixelRatio);
   }
   ctx.restore();
 }

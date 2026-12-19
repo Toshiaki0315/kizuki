@@ -251,6 +251,22 @@ describe("createSignalChart", () => {
     expect(texts(calls)).toEqual(["正常学習範囲"]);
   });
 
+  it("keeps the training label inside the plot when the band is narrow or at an edge", () => {
+    const label = "正常学習範囲: 0〜3,100点 (31%・自動推定)";
+    const half = (label.length * 6) / 2 + 4; // the test context measures 6px a character
+    const at = (trainStart: number, trainEnd: number) => {
+      FakePlot.instances.length = 0;
+      createSignalChart(container, series, overlay({ trainStart, trainEnd, trainLabel: label }), labels, makeSync().sync);
+      return named(FakePlot.instances[0].paint(), "fillText")[0].args[1] as number;
+    };
+    // Centred on the band while it fits...
+    expect(at(30, 60)).toBe(450);
+    // ...moved right so it does not run over the y axis at the left...
+    expect(at(0, 2)).toBe(half);
+    // ...and left at the right edge of the plot.
+    expect(at(98, 100)).toBe(1000 - half);
+  });
+
   it("colours warning and anomaly periods behind the data", () => {
     const o = overlay({
       segments: [

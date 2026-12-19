@@ -67,6 +67,13 @@ export const api = {
       if (e.payload === "close" || e.payload === "quit") handler(e.payload);
     }),
   leave: (request: LeaveRequest) => invoke<void>("leave", { request }),
+  /** Recovery file (src-tauri/src/recovery.rs): the unsaved work, offered back on the next launch. */
+  saveRecovery: (contents: string) => invoke<void>("save_recovery", { contents }),
+  readRecovery: () => invoke<string | null>("read_recovery"),
+  clearRecovery: () => invoke<void>("clear_recovery"),
+  /** "Restore the unsaved work?": restore is the default button; resolves to the clicked label. */
+  askRecover: (text: string, title: string, labels: { restore: string; discard: string }) =>
+    message(text, { title, kind: "info", buttons: { ok: labels.restore, cancel: labels.discard } }),
   /** "Save changes?" with three buttons; resolves to the clicked button's label (or Yes / No / Cancel). */
   askUnsaved: (text: string, title: string, labels: { save: string; discard: string; cancel: string }) =>
     message(text, { title, kind: "warning", buttons: { yes: labels.save, no: labels.discard, cancel: labels.cancel } }),

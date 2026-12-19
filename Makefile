@@ -34,7 +34,7 @@ app: setup-js
 
 # Build the distributable disk image (APFS, so Japanese script names keep the signed form).
 dmg: app
-	bash scripts/make_dmg.sh $(BUNDLE_DIR)/macos/Kizuki.app $(BUNDLE_DIR)/dmg/Kizuki_$(VERSION)_aarch64.dmg
+	bash scripts/make_dmg.sh $(BUNDLE_DIR)/macos/Kizuki.app $(BUNDLE_DIR)/dmg/Kizuki_$(VERSION)_aarch64.dmg $(VERSION)
 
 clean-bundle:
 	rm -rf $(BUNDLE_DIR)

@@ -17,7 +17,7 @@ Kizuki is a local-first desktop tool for factory predictive maintenance PoCs and
 - **正解と比べた評価 (任意)**: 異常の開始位置を指定するか、CSV に正解ラベル列 (`label` など) を入れると、各手法の検知遅れ・誤検知・見逃し・F1 を比較表に表示。正解に最もよく合う閾値も参考値として示す
 - **全手法の一括実行**: 進み具合を表示し、途中で中止できる。結果は終わった手法から順に表に出る
 - **データセット横断評価**: 正解ラベル付きの複数のデータで全手法を実行し、どの手法がどのデータでも安定し、どれがデータに依存するかを比べる。あるデータに合わせて調整した閾値を別のデータに使うと成績が下がる「過学習」も数字で体験できる
-- **プロジェクトの保存 (`.kizuki`)**: 学習範囲・閾値・パラメータ・正解・実行結果を保存し、あとで開いて続きから作業できる。保存していない変更があるときは、別のデータを開く前や終了する前に確認する
+- **プロジェクトの保存 (`.kizuki`)**: 学習範囲・閾値・パラメータ・正解・実行結果を保存し、あとで開いて続きから作業できる。保存していない変更があるときは、別のデータを開く前や終了する前に確認する。確認できずに終了したとき (Dock からの終了、ログアウト、強制終了など) は、次の起動時に復元できる
 - **33種類のサンプルデータ** (`samples/`): `機器名-取得データ種別.csv` 形式、各10,000点（前半=正常、後半=劣化・異常パターン）。うち3種類は異常の位置が分かっている正解ラベル付き (`(正解付き)`)
 - **段階的データ接続ロードマップ**: CSV一括読み込み → DB接続 (PostgreSQL / TimescaleDB / SQLite / MySQL) → リアルタイム取得
 - **TDD & 高カバレッジ**: pytest / Vitest / cargo test (Python・TypeScript とも90%以上)、画面操作は Playwright で自動テスト
@@ -115,6 +115,7 @@ Kizuki is a local-first desktop tool for factory predictive maintenance PoCs and
     - CSV の行数や列が保存時と違うときは、実行結果と閾値の調整は読み込まず、そのことを表示します。
     - グラフの拡大位置や表示中のタブは保存しません。
     - 保存していない変更 (学習範囲・閾値・パラメータ・正解・実行結果) があるときに、別のCSVやサンプル・プロジェクトを開こうとしたり、ウインドウを閉じたり終了 (⌘Q) したりすると、「保存…」「保存しない」「キャンセル」を選ぶ確認が出ます。
+    - Dock の「終了」、ログアウト、システム終了では macOS がアプリをすぐに終了させるため、この確認は出ません。強制終了や異常終了でも同じです。そのため、保存していない作業は少し遅れて一時ファイル (`~/Library/Application Support/io.github.toshiaki0315.kizuki/recovery.kizuki`) にも書いておき、次の起動時に「復元する」「復元しない」を選べるようにしています。復元した作業はまだ保存されていないので、プロジェクトとして保存してください。保存するか「保存しない」で終了すると、一時ファイルは消えます。
 
 ### グラフの操作
 - 「＋」「－」で拡大・縮小、「全体表示」で元に戻します。拡大中は「◀」「▶」か、グラフのドラッグで左右に移動できます。
@@ -140,7 +141,7 @@ Optionally set where the anomaly starts (or add a 0/1 `label` column to the CSV,
 In **Comparison Matrix**, run all 20 methods side by side, with progress and a **Cancel** button, and read about each one in **Method Guide**.
 In **Across Datasets**, run every method on several labeled datasets to see which methods are stable and which depend on the data, and how a threshold tuned on one dataset does on another (overfitting).
 Export an HTML report or CSVs from the sidebar or the File menu.
-Save your work as a `.kizuki` project (⌘S) and open it again later (⇧⌘O); unsaved work is never dropped without asking.
+Save your work as a `.kizuki` project (⌘S) and open it again later (⇧⌘O); unsaved work is never dropped without asking, and if macOS ends the app without asking (Dock → Quit, logging out) or it is force-quit, the work is offered back on the next launch.
 Switch the language in Settings (gear button or ⌘,).
 
 ## 解析手法 / Detection Methods
@@ -240,13 +241,19 @@ make dev
 | --- | --- | --- |
 | `make dev` | Vite のホットリロード付きで Tauri アプリを起動 | — |
 | `make app` | リリースビルドの `.app` を作成し、ad-hoc 署名を検証 | `src-tauri/target/release/bundle/macos/Kizuki.app` |
-| `make dmg` | `.app` を作成後、配布用ディスクイメージを APFS 形式で作成し、DMG からコピーした `.app` の署名まで検証 (`scripts/make_dmg.sh`) | `src-tauri/target/release/bundle/dmg/Kizuki_<version>_aarch64.dmg` |
+| `make dmg` | `.app` を作成後、配布用ディスクイメージを APFS 形式で作成し、DMG からコピーした `.app` の署名と中身 (バージョン、手法スクリプト、requirements、サンプル、アイコン、Applications へのリンク) まで検証 (`scripts/make_dmg.sh`、`scripts/check_bundle.sh`) | `src-tauri/target/release/bundle/dmg/Kizuki_<version>_aarch64.dmg` |
 | `make setup` | Python と Node の依存をまとめて導入 | — |
 | `make test` | Python・TypeScript・Rust の単体テストをまとめて実行 (Python と TypeScript はカバレッジも測定。TypeScript は90%未満で失敗) | — |
 | `make test-e2e` | 画面操作の自動テスト (下記) | — |
 | `make clean-bundle` | ビルド済みバンドルを削除 | — |
 
-**画面操作の自動テスト (`make test-e2e`)**: Vite で起動した画面を Chrome で操作し、データ読み込み、手法の実行、閾値調整、拡大と移動、全手法の実行と中止、正解との評価と参考閾値、データセット横断評価、プロジェクトの保存と読み込み、保存していない変更の確認、レポート出力、言語切り替えを確かめます。Tauri の呼び出しは `e2e/backend.ts` が受け、本物の Python エンジン (`.venv`) を動かします (Rust 側は `cargo test` で確認)。インストール済みの Google Chrome を使います。ない場合は `npx playwright install chromium` で Playwright 用の Chromium を入れてください (CI ではこちらを使います)。
+**画面操作の自動テスト (`make test-e2e`)**: Vite で起動した画面を Chromium と WebKit (Mac アプリの画面と同じ描画エンジン) の両方で操作して確かめます。
+- 操作の流れ: データ読み込み、手法の実行、閾値調整、拡大と移動、全手法の実行と中止、正解との評価と参考閾値、データセット横断評価とその中止 (Python が止まること)、プロジェクトの保存と読み込み、保存していない変更の確認、終了後の作業の復元、レポート出力、言語切り替え、Python 環境がないときのセットアップ案内
+- 見た目 (`e2e/layout.e2e.ts`): 最小のウインドウサイズ (1100×700) で、日本語と英語のすべてのタブと設定画面について、横にはみ出す・ボタンの文字が折り返す・切れるといった崩れがないこと。Retina 画面でグラフが画面の解像度で描かれること
+
+Tauri の呼び出しは `e2e/backend.ts` が受け、本物の Python エンジン (`.venv`) を動かします (Rust 側は `cargo test` で確認)。Chromium はインストール済みの Google Chrome を使います。ない場合や WebKit は `npx playwright install chromium webkit` で入れてください (CI ではこちらを使います)。
+
+**手で確かめること**: macOS が描くもの (ダイアログでの Esc・Return の効き方、メニューバー、ファイル選択画面、ライトモードでの見え方)、DMG からの初回起動、Dock とアイコン、大きなデータでの操作感とメモリは、リリース前に実機で確かめます。
 
 **TypeScript のカバレッジ**: 画面部品と計算 (`src/lib/`・`src/ui/`) が対象です。Tauri の呼び出しと画面のつなぎ込み (`src/app.ts`・`src/api.ts`・`src/main.ts`) は画面操作の自動テストで確かめるため、対象から外しています。
 

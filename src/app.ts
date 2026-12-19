@@ -13,9 +13,11 @@ import {
 } from "./lib/derive";
 import { crossEvaluate, datasetName, defaultCrossDatasets, type CrossReport, type DatasetRun } from "./lib/crossEval";
 import { formatDelay, truthSegments, type DetectLevel } from "./lib/evaluation";
+import { splitTabLabel } from "./lib/format";
 import { hasUnsavedWork, leaveChoice, markWork, type WorkMark } from "./lib/unsaved";
+import { recoveryAction, recoveryChoice, recoverySummary } from "./lib/recovery";
 import { applyEvent, startProgress, type Progress } from "./lib/progress";
-import { buildProject, candidatePaths, defaultProjectName, matchesSeries, parseProject, type TrainMode } from "./lib/project";
+import { buildProject, candidatePaths, defaultProjectName, matchesSeries, parseProject, type ProjectFile, type TrainMode } from "./lib/project";
 import { groupMethods } from "./lib/groups";
 import { menuAction } from "./lib/menuActions";
 import { coerceParam } from "./lib/params";
@@ -189,6 +191,80 @@ function syncUnsaved(s: AppState): void {
   if (unsaved === reportedUnsaved) return;
   reportedUnsaved = unsaved;
   void api.setUnsaved(unsaved).catch(() => undefined);
+}
+
+// --- recovery of unsaved work ---------------------------------------------------
+
+/** The work last written to the recovery file (null: no file of ours). */
+let recoveryWritten: WorkMark | null = null;
+let recoveryTimer: ReturnType<typeof setTimeout> | null = null;
+/** Not before the work left by the last run has been offered back: it must not be overwritten. */
+let recoveryReady = false;
+/** At most one write per this many ms while the work keeps changing. */
+const RECOVERY_DELAY_MS = 1500;
+
+/** Keep the recovery file in step with the unsaved work (see src/lib/recovery.ts). */
+function syncRecovery(s: AppState): void {
+  if (!recoveryReady) return;
+  const action = recoveryAction(recoveryWritten, hasUnsavedWork(savedWork, s), s);
+  if (action === "clear") {
+    void dropRecovery();
+  } else if (action === "write" && !recoveryTimer) {
+    recoveryTimer = setTimeout(writeRecovery, RECOVERY_DELAY_MS);
+  }
+}
+
+function writeRecovery(): void {
+  recoveryTimer = null;
+  const s = store.get();
+  const project = projectOf(s);
+  if (!project || !hasUnsavedWork(savedWork, s)) return;
+  recoveryWritten = markWork(s);
+  void api.saveRecovery(JSON.stringify(project)).catch(() => undefined);
+}
+
+/** The work was saved, discarded or is being left on purpose: nothing to offer next time. */
+async function dropRecovery(): Promise<void> {
+  if (recoveryTimer) clearTimeout(recoveryTimer);
+  recoveryTimer = null;
+  recoveryWritten = null;
+  await api.clearRecovery().catch(() => undefined);
+}
+
+/** On launch: offer back the work the last run left unsaved (it ended without asking). */
+async function offerRecovery(): Promise<void> {
+  const text = await api.readRecovery().catch(() => null);
+  if (!text) {
+    recoveryReady = true;
+    return;
+  }
+  const L = store.get().locale;
+  let project: ProjectFile;
+  try {
+    project = parseProject(text);
+  } catch (e) {
+    store.set({ error: t(L, "recoverFailed", { reason: e instanceof Error ? e.message : String(e) }) });
+    await dropRecovery();
+    recoveryReady = true;
+    return;
+  }
+  const labels = { restore: t(L, "recoverRestore"), discard: t(L, "recoverDiscard") };
+  const answer = await api.askRecover(t(L, "recoverMessage", recoverySummary(project, L)), t(L, "recoverTitle"), labels).catch(() => null);
+  if (recoveryChoice(answer, labels) === "restore") {
+    // Compared with the freshly loaded sample, the restored work counts as unsaved until it is saved.
+    const before = markWork(store.get());
+    await withBusy(t(L, "recovering"), async () => {
+      await applyProject(project, t(L, "recovered"));
+      savedWork = before;
+      // The file holds this very work: saving it now removes the file, a change rewrites it.
+      recoveryWritten = markWork(store.get());
+      syncUnsaved(store.get());
+    });
+  } else {
+    await dropRecovery();
+  }
+  recoveryReady = true;
+  syncRecovery(store.get());
 }
 
 /**
@@ -445,6 +521,24 @@ async function exportReport(kind: ReportKind): Promise<void> {
   }
 }
 
+/** The work as a project file; null without data. */
+function projectOf(s: AppState): ProjectFile | null {
+  if (!s.csvPath || !s.series) return null;
+  return buildProject({
+    csvPath: s.csvPath,
+    series: s.series,
+    train: s.train,
+    trainMode: s.trainMode,
+    truthOnset: s.truthOnset,
+    evalLevel: s.evalLevel,
+    active: s.active,
+    params: s.params,
+    overrides: s.overrides,
+    results: s.results,
+    savedAt: new Date(),
+  });
+}
+
 /** Save the work as a project; true once it is written. */
 async function saveProject(): Promise<boolean> {
   const s = store.get();
@@ -453,20 +547,7 @@ async function saveProject(): Promise<boolean> {
   try {
     const path = await api.pickProjectSavePath(defaultProjectName(s.csvPath), t(L, "projectFilter"));
     if (!path) return false;
-    const project = buildProject({
-      csvPath: s.csvPath,
-      series: s.series,
-      train: s.train,
-      trainMode: s.trainMode,
-      truthOnset: s.truthOnset,
-      evalLevel: s.evalLevel,
-      active: s.active,
-      params: s.params,
-      overrides: s.overrides,
-      results: s.results,
-      savedAt: new Date(),
-    });
-    await api.saveProject(path, JSON.stringify(project));
+    await api.saveProject(path, JSON.stringify(projectOf(s)));
     // What was written is what was read at the start: later edits stay unsaved.
     savedWork = markWork(s);
     store.set({ info: t(L, "saved", { path }), error: null });
@@ -494,35 +575,41 @@ async function openProject(): Promise<void> {
     } catch (e) {
       throw new Error(t(L, "projectInvalid", { reason: e instanceof Error ? e.message : String(e) }));
     }
-    let loaded: { csvPath: string; series: Series } | null = null;
-    for (const candidate of candidatePaths(project, store.get().samples)) {
-      try {
-        loaded = { csvPath: candidate, series: await api.loadSeries(candidate) };
-        break;
-      } catch {
-        // Not there (or unreadable): try the next place.
-      }
-    }
-    if (!loaded) throw new Error(t(L, "projectCsvMissing", { path: project.data.path }));
-    const { series } = loaded;
-    const fits = matchesSeries(project, series);
-    const onset = project.truth.onset;
-    const known = (id: string | null) => !!id && store.get().methods.some((m) => m.id === id);
-    store.set({
-      ...loaded,
-      source: "csv",
-      view: null,
-      train: { start: project.train.start, end: project.train.end },
-      trainMode: project.train.mode,
-      truthOnset: onset !== null && onset < series.n_samples ? onset : null,
-      evalLevel: project.eval_level,
-      params: project.params,
-      results: fits ? project.results : {},
-      overrides: fits ? project.overrides : {},
-      active: known(project.active) ? project.active : store.get().active,
-      info: fits ? t(L, "projectOpened", { name: fileName(path) }) : t(L, "projectDataChanged"),
-    });
+    await applyProject(project, t(L, "projectOpened", { name: fileName(path) }));
     markSaved();
+  });
+}
+
+/** Bring back the work of a project: read its CSV again and restore the settings and results. */
+async function applyProject(project: ProjectFile, opened: string): Promise<void> {
+  const L = store.get().locale;
+  let loaded: { csvPath: string; series: Series } | null = null;
+  for (const candidate of candidatePaths(project, store.get().samples)) {
+    try {
+      loaded = { csvPath: candidate, series: await api.loadSeries(candidate) };
+      break;
+    } catch {
+      // Not there (or unreadable): try the next place.
+    }
+  }
+  if (!loaded) throw new Error(t(L, "projectCsvMissing", { path: project.data.path }));
+  const { series } = loaded;
+  const fits = matchesSeries(project, series);
+  const onset = project.truth.onset;
+  const known = (id: string | null) => !!id && store.get().methods.some((m) => m.id === id);
+  store.set({
+    ...loaded,
+    source: "csv",
+    view: null,
+    train: { start: project.train.start, end: project.train.end },
+    trainMode: project.train.mode,
+    truthOnset: onset !== null && onset < series.n_samples ? onset : null,
+    evalLevel: project.eval_level,
+    params: project.params,
+    results: fits ? project.results : {},
+    overrides: fits ? project.overrides : {},
+    active: known(project.active) ? project.active : store.get().active,
+    info: fits ? opened : t(L, "projectDataChanged"),
   });
 }
 
@@ -794,8 +881,12 @@ function renderTabs(s: AppState): void {
       ["guide", "tabGuide"],
     ];
     for (const [tab, key] of tabs) {
+      const { main, sub } = splitTabLabel(t(s.locale, key));
       ui.tabs.append(
-        el("button", { class: `tab${s.tab === tab ? " active" : ""}`, text: t(s.locale, key), on: { click: () => store.set({ tab }) } }),
+        el("button", { class: `tab${s.tab === tab ? " active" : ""}`, title: sub ? `${main} ${sub}` : "", on: { click: () => store.set({ tab }) } }, [
+          main,
+          sub ? el("span", { class: "tab-sub", text: ` ${sub}` }) : null,
+        ]),
       );
     }
   }
@@ -1134,11 +1225,15 @@ export async function startApp(): Promise<void> {
   void api.onMenu(onMenu).catch(() => undefined);
   void api
     .onLeaveRequested(async (request) => {
-      if (await confirmLeave()) await api.leave(request);
+      if (!(await confirmLeave())) return;
+      // Saved or discarded on purpose: nothing to offer back on the next launch.
+      await dropRecovery();
+      await api.leave(request);
     })
     .catch(() => undefined);
   store.subscribe(render);
   store.subscribe(syncUnsaved);
+  store.subscribe(syncRecovery);
   render(store.get());
   await boot();
 }
@@ -1150,4 +1245,5 @@ async function loadInitialData(): Promise<void> {
   });
   const first = pickDefaultSample(store.get().samples);
   if (first) await loadCsv(first.path);
+  await offerRecovery();
 }

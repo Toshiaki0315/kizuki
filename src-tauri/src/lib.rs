@@ -2,6 +2,7 @@ mod leave;
 mod menu;
 mod project;
 mod python_bridge;
+mod recovery;
 mod report;
 mod samples;
 mod stream;
@@ -144,6 +145,28 @@ fn set_unsaved(unsaved: State<'_, leave::Unsaved>, value: bool) {
     unsaved.set(value);
 }
 
+/// Folder of the recovery file (the app's data folder).
+fn recovery_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    app.path().app_data_dir().map_err(|e| e.to_string())
+}
+
+/// Keep the unsaved work where the next launch can find it (see recovery.rs).
+#[tauri::command]
+async fn save_recovery(app: AppHandle, contents: String) -> Result<(), String> {
+    recovery::write(&recovery_dir(&app)?, &contents)
+}
+
+/// Work left unsaved by the last run, if any.
+#[tauri::command]
+async fn read_recovery(app: AppHandle) -> Result<Option<String>, String> {
+    recovery::read(&recovery_dir(&app)?)
+}
+
+#[tauri::command]
+async fn clear_recovery(app: AppHandle) -> Result<(), String> {
+    recovery::clear(&recovery_dir(&app)?)
+}
+
 /// The page has dealt with unsaved work: close the window or quit, as the user asked.
 #[tauri::command]
 fn leave(
@@ -229,7 +252,10 @@ pub fn run() {
             read_project,
             set_menu_enabled,
             set_unsaved,
-            leave
+            leave,
+            save_recovery,
+            read_recovery,
+            clear_recovery
         ])
         .run(tauri::generate_context!())
         .expect("error while running Kizuki");
