@@ -14,6 +14,7 @@ import { groupMethods } from "./lib/groups";
 import { coerceParam, formatParam } from "./lib/params";
 import { labelSegments, mergeSegments } from "./lib/segments";
 import { createStore } from "./lib/store";
+import { defaultReportName, htmlReport, pointsCsv, summaryCsv, type ReportInput, type ReportKind } from "./lib/report";
 import { percentToRatio, trainSplitIndex } from "./lib/train";
 import type { Locale, MethodMetadata, MethodResult, MethodResultOk, SampleFile, Series, Thresholds } from "./types";
 import { createScoreChart, createSignalChart, type ScoreChart, type ScoreOverlay, type SignalChart } from "./ui/charts";
@@ -40,6 +41,7 @@ interface AppState {
   tab: Tab;
   busy: string | null;
   error: string | null;
+  info: string | null;
 }
 
 const SUMMARY_LIMIT = 5;
@@ -59,6 +61,7 @@ const store = createStore<AppState>({
   tab: "signal",
   busy: null,
   error: null,
+  info: null,
 });
 
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
@@ -79,7 +82,7 @@ function activeResult(s: AppState): MethodResultOk | null {
 }
 
 async function withBusy(message: string, task: () => Promise<void>): Promise<void> {
-  store.set({ busy: message, error: null });
+  store.set({ busy: message, error: null, info: null });
   try {
     await task();
   } catch (e) {
@@ -154,6 +157,32 @@ function updateParams(id: string, inputs: HTMLInputElement[]): void {
   void runCompare([id]);
 }
 
+async function exportReport(kind: ReportKind): Promise<void> {
+  const s = store.get();
+  const results = orderedResults(s);
+  if (!s.csvPath || !s.series || results.length === 0) return;
+  const now = new Date();
+  const input: ReportInput = {
+    locale: s.locale,
+    csvPath: s.csvPath,
+    series: s.series,
+    trainRatio: ratio(s),
+    results,
+    metas: metasById(s),
+    overrides: s.overrides,
+    generatedAt: now,
+  };
+  const build = { summary: summaryCsv, points: pointsCsv, html: htmlReport }[kind];
+  try {
+    const path = await api.pickSavePath(defaultReportName(s.csvPath, kind, now), kind === "html" ? "html" : "csv");
+    if (!path) return;
+    await api.saveReport(path, build(input));
+    store.set({ info: t(s.locale, "saved", { path }), error: null });
+  } catch (e) {
+    store.set({ error: String(e) });
+  }
+}
+
 // --- layout -------------------------------------------------------------------
 
 const root = document.getElementById("app") as HTMLElement;
@@ -165,6 +194,7 @@ const ui = {
   openBtn: el("button", { class: "btn" }),
   sourceTabs: el("div", { class: "segmented" }),
   compareBtn: el("button", { class: "btn primary" }),
+  exportMenu: el("details", { class: "export-menu" }),
   settingsBtn: el("button", { class: "btn", attrs: { disabled: "" } }),
   langJa: el("button", { class: "lang", text: "日本語" }),
   langEn: el("button", { class: "lang", text: "EN" }),
@@ -179,6 +209,7 @@ const ui = {
   methodList: el("div", { class: "method-list" }),
   tabs: el("div", { class: "tabs" }),
   banner: el("div", { class: "banner hidden" }),
+  infoBanner: el("div", { class: "banner info hidden" }),
   busy: el("div", { class: "busy hidden" }),
   signalTab: el("section", { class: "tab-body" }),
   matrixTab: el("section", { class: "tab-body" }),
@@ -219,7 +250,7 @@ function buildLayout(): void {
         el("div", { class: "spacer" }),
         el("div", { class: "lang-toggle" }, [ui.langJa, ui.langEn]),
       ]),
-      el("div", { class: "row" }, [ui.sourceTabs, el("div", { class: "spacer" }), ui.compareBtn, ui.settingsBtn]),
+      el("div", { class: "row" }, [ui.sourceTabs, el("div", { class: "spacer" }), ui.compareBtn, ui.exportMenu, ui.settingsBtn]),
     ]),
   ]);
 
@@ -248,7 +279,7 @@ function buildLayout(): void {
     el("div", { class: "bottom-grid" }, [ui.guidePanel, ui.summaryPanel]),
   );
 
-  const main = el("main", { class: "content" }, [ui.tabs, ui.banner, ui.signalTab, ui.matrixTab, ui.guideTab]);
+  const main = el("main", { class: "content" }, [ui.tabs, ui.banner, ui.infoBanner, ui.signalTab, ui.matrixTab, ui.guideTab]);
   root.append(header, el("div", { class: "body" }, [sidebar, main]), ui.busy);
 }
 
@@ -301,6 +332,27 @@ function renderHeader(s: AppState): void {
   }
   ui.compareBtn.textContent = t(L, "compareAll");
   ui.compareBtn.disabled = !!s.busy || !s.csvPath || s.selected.length === 0;
+  const canExport = !s.busy && !!s.series && orderedResults(s).length > 0;
+  ui.exportMenu.classList.toggle("disabled", !canExport);
+  if (!canExport) ui.exportMenu.open = false;
+  if (changed("exportMenu", [L])) {
+    clear(ui.exportMenu);
+    const item = (kind: ReportKind, key: "exportSummary" | "exportPoints" | "exportHtml") =>
+      el("button", {
+        class: "menu-item",
+        text: t(L, key),
+        on: {
+          click: () => {
+            ui.exportMenu.open = false;
+            void exportReport(kind);
+          },
+        },
+      });
+    ui.exportMenu.append(
+      el("summary", { class: "btn", text: t(L, "export") }),
+      el("div", { class: "menu" }, [item("html", "exportHtml"), item("summary", "exportSummary"), item("points", "exportPoints")]),
+    );
+  }
   ui.settingsBtn.textContent = t(L, "settings");
   ui.settingsBtn.title = t(L, "comingSoon");
   ui.langJa.classList.toggle("active", L === "ja");
@@ -356,6 +408,16 @@ function renderStatus(s: AppState): void {
   ui.busy.classList.toggle("hidden", !s.busy);
   ui.busy.textContent = s.busy ?? "";
   ui.banner.classList.toggle("hidden", !s.error);
+  ui.infoBanner.classList.toggle("hidden", !s.info);
+  if (changed("infoBanner", [s.info, s.locale])) {
+    clear(ui.infoBanner);
+    if (s.info) {
+      ui.infoBanner.append(
+        el("span", { text: s.info }),
+        el("button", { class: "btn small", text: t(s.locale, "close"), on: { click: () => store.set({ info: null }) } }),
+      );
+    }
+  }
   if (changed("banner", [s.error, s.locale])) {
     clear(ui.banner);
     if (s.error) {

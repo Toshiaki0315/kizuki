@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import type { ComparisonResult, MethodMetadata, SampleFile, Series } from "./types";
 
 /** Typed wrappers around the Rust commands in src-tauri/src/lib.rs. Rejections carry a readable message. */
@@ -13,4 +13,7 @@ export const api = {
     const picked = await open({ multiple: false, directory: false, filters: [{ name: "CSV", extensions: ["csv"] }] });
     return typeof picked === "string" ? picked : null;
   },
+  pickSavePath: (defaultPath: string, extension: "csv" | "html") =>
+    save({ defaultPath, filters: [{ name: extension.toUpperCase(), extensions: [extension] }] }),
+  saveReport: (path: string, contents: string) => invoke<void>("save_report", { path, contents }),
 };

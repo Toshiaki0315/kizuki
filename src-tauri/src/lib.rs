@@ -1,4 +1,5 @@
 mod python_bridge;
+mod report;
 mod samples;
 
 use python_bridge::{compare_args, BridgeConfig};
@@ -46,6 +47,11 @@ async fn compare(
     .await
 }
 
+#[tauri::command]
+fn save_report(path: String, contents: String) -> Result<(), String> {
+    report::save_report(std::path::Path::new(&path), &contents)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -55,7 +61,8 @@ pub fn run() {
             list_methods,
             list_samples,
             load_series,
-            compare
+            compare,
+            save_report
         ])
         .run(tauri::generate_context!())
         .expect("error while running Kizuki");
