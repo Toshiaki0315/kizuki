@@ -4,7 +4,10 @@ import type { Locale, SampleFile } from "../types";
 import { el } from "./dom";
 
 export interface CrossPanelInput {
+  /** The datasets offered: the samples, then the user's own CSV files. */
   samples: ReadonlyArray<SampleFile>;
+  /** Paths of the CSV files the user added (they can be taken off the list). */
+  added: ReadonlyArray<string>;
   /** Paths of the chosen datasets. */
   selected: ReadonlyArray<string>;
   locale: Locale;
@@ -18,6 +21,8 @@ export interface CrossPanelInput {
   nameOf: (methodId: string) => string;
   onToggle: (path: string, on: boolean) => void;
   onRun: () => void;
+  onAdd: () => void;
+  onRemove: (path: string) => void;
 }
 
 const VERDICT_KEY: Record<Verdict, MessageKey> = {
@@ -39,9 +44,18 @@ function datasetList(input: CrossPanelInput): HTMLElement {
     box.checked = input.selected.includes(s.path);
     box.disabled = input.busy;
     box.addEventListener("change", () => input.onToggle(s.path, box.checked));
-    return el("label", { class: "cross-dataset" }, [box, el("span", { text: sampleLabel(s) })]);
+    if (!input.added.includes(s.path)) return el("label", { class: "cross-dataset" }, [box, el("span", { text: sampleLabel(s) })]);
+    const remove = el("button", { class: "cross-remove", text: "×", attrs: { title: t(input.locale, "crossRemove"), "aria-label": t(input.locale, "crossRemove") } });
+    remove.disabled = input.busy;
+    remove.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      input.onRemove(s.path);
+    });
+    return el("label", { class: "cross-dataset added", attrs: { title: s.path } }, [box, el("span", { text: sampleLabel(s) }), remove]);
   });
-  return el("fieldset", { class: "cross-datasets" }, [el("legend", { text: t(input.locale, "crossDatasets") }), ...items]);
+  const add = el("button", { class: "btn small cross-add", text: t(input.locale, "crossAdd"), on: { click: () => input.onAdd() } });
+  add.disabled = input.busy;
+  return el("fieldset", { class: "cross-datasets" }, [el("legend", { text: t(input.locale, "crossDatasets") }), ...items, add]);
 }
 
 function tableRow(row: CrossRow, input: CrossPanelInput): HTMLTableRowElement {
@@ -56,6 +70,7 @@ function tableRow(row: CrossRow, input: CrossPanelInput): HTMLTableRowElement {
     el("td", { class: row.verdict ? `verdict-${row.verdict}` : "", text: row.verdict ? t(L, VERDICT_KEY[row.verdict]) : "—" }),
     td(row.meanBest),
     td(row.meanTransfer),
+    td(row.meanHeldOut),
   ]);
 }
 
@@ -70,8 +85,9 @@ function reportView(report: CrossReport, input: CrossPanelInput): HTMLElement[] 
     t(L, "crossColVerdict"),
     t(L, "crossColTuned"),
     t(L, "crossColTransfer"),
+    t(L, "crossColHeldOut"),
   ];
-  const { meanBest, meanTransfer, meanAuto } = report.summary;
+  const { meanBest, meanTransfer, meanAuto, meanHeldOut } = report.summary;
   const parts: Array<HTMLElement | null> = [
     el("p", { class: "muted small eval-note", text: t(L, "crossNote", { level: input.levelText }) }),
     el("div", { class: "cross-scroll" }, [
@@ -82,6 +98,9 @@ function reportView(report: CrossReport, input: CrossPanelInput): HTMLElement[] 
     ]),
     meanBest !== null && meanTransfer !== null
       ? el("p", { class: "cross-overfit", text: t(L, "crossOverfit", { best: fmt(meanBest), transfer: fmt(meanTransfer), auto: fmt(meanAuto) }) })
+      : null,
+    meanBest !== null && meanHeldOut !== null
+      ? el("p", { class: "cross-heldout", text: t(L, "crossHeldOut", { heldOut: fmt(meanHeldOut), best: fmt(meanBest) }) })
       : null,
     report.skipped.length ? el("p", { class: "muted small", text: t(L, "crossSkipped", { names: report.skipped.join(", ") }) }) : null,
   ];

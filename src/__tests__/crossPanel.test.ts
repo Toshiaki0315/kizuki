@@ -17,16 +17,16 @@ const report: CrossReport = {
   rows: [
     {
       methodId: "zscore",
-      cells: [{ autoF1: 0.9, bestF1: 0.95, transferF1: 0.9 }, { autoF1: 0.8, bestF1: 0.9, transferF1: 0.7 }],
-      meanAuto: 0.85, minAuto: 0.8, spread: 0.1, meanBest: 0.925, meanTransfer: 0.8, verdict: "stable",
+      cells: [{ autoF1: 0.9, bestF1: 0.95, transferF1: 0.9, heldOutF1: 0.85 }, { autoF1: 0.8, bestF1: 0.9, transferF1: 0.7, heldOutF1: 0.75 }],
+      meanAuto: 0.85, minAuto: 0.8, spread: 0.1, meanBest: 0.925, meanTransfer: 0.8, meanHeldOut: 0.8, verdict: "stable",
     },
     {
       methodId: "lof",
-      cells: [{ autoF1: 0.7, bestF1: 0.8, transferF1: 0.2 }, null],
-      meanAuto: 0.7, minAuto: 0.7, spread: 0, meanBest: 0.8, meanTransfer: 0.2, verdict: null,
+      cells: [{ autoF1: 0.7, bestF1: 0.8, transferF1: 0.2, heldOutF1: 0.3 }, null],
+      meanAuto: 0.7, minAuto: 0.7, spread: 0, meanBest: 0.8, meanTransfer: 0.2, meanHeldOut: 0.3, verdict: null,
     },
   ],
-  summary: { datasets: 2, meanAuto: 0.78, meanBest: 0.86, meanTransfer: 0.5 },
+  summary: { datasets: 2, meanAuto: 0.78, meanBest: 0.86, meanTransfer: 0.5, meanHeldOut: 0.55 },
 };
 
 function input(over: Partial<CrossPanelInput> = {}): CrossPanelInput {
@@ -40,8 +40,11 @@ function input(over: Partial<CrossPanelInput> = {}): CrossPanelInput {
     progress: null,
     report: null,
     nameOf: (id) => ({ zscore: "Zスコア法", lof: "LOF" })[id] ?? id,
+    added: [],
     onToggle: vi.fn(),
     onRun: vi.fn(),
+    onAdd: vi.fn(),
+    onRemove: vi.fn(),
     ...over,
   };
 }
@@ -50,6 +53,26 @@ const boxes = (panel: HTMLElement) => [...panel.querySelectorAll<HTMLInputElemen
 const runButton = (panel: HTMLElement) => panel.querySelector<HTMLButtonElement>(".cross-run")!;
 
 describe("buildCrossPanel", () => {
+  it("adds the user's own CSV files, which can be taken off the list again", () => {
+    const mine = { path: "/mine/x.csv", file_name: "x.csv", machine: "", kind: "" };
+    const props = input({ samples: [...samples, mine], added: [mine.path] });
+    const panel = buildCrossPanel(props);
+    // Only the added file has a remove button, and it names the file's folder as a tooltip.
+    const remove = [...panel.querySelectorAll<HTMLButtonElement>(".cross-remove")];
+    expect(remove).toHaveLength(1);
+    expect(remove[0].closest(".cross-dataset")?.getAttribute("title")).toBe("/mine/x.csv");
+    remove[0].click();
+    expect(props.onRemove).toHaveBeenCalledWith("/mine/x.csv");
+    const add = panel.querySelector<HTMLButtonElement>(".cross-add")!;
+    expect(add.textContent).toContain("CSV");
+    add.click();
+    expect(props.onAdd).toHaveBeenCalled();
+    // Not while a run is going on.
+    const busy = buildCrossPanel(input({ samples: [...samples, mine], added: [mine.path], busy: true }));
+    expect(busy.querySelector<HTMLButtonElement>(".cross-add")!.disabled).toBe(true);
+    expect(busy.querySelector<HTMLButtonElement>(".cross-remove")!.disabled).toBe(true);
+  });
+
   it("lists every sample with the chosen ones ticked and reports toggles", () => {
     const props = input();
     const panel = buildCrossPanel(props);
@@ -87,15 +110,19 @@ describe("buildCrossPanel", () => {
     const head = [...panel.querySelectorAll("thead th")].map((th) => th.textContent);
     expect(head.slice(1, 3)).toEqual(["ファン-振動", "ポンプ-圧力"]);
     const rows = [...panel.querySelectorAll("tbody tr")].map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent));
-    expect(rows[0]).toEqual(["Zスコア法", "0.90", "0.80", "0.85", "0.80", "0.10", "安定", "0.93", "0.80"]);
-    expect(rows[1]).toEqual(["LOF", "0.70", "—", "0.70", "0.70", "0.00", "—", "0.80", "0.20"]);
+    expect(rows[0]).toEqual(["Zスコア法", "0.90", "0.80", "0.85", "0.80", "0.10", "安定", "0.93", "0.80", "0.80"]);
+    expect(rows[1]).toEqual(["LOF", "0.70", "—", "0.70", "0.70", "0.00", "—", "0.80", "0.20", "0.30"]);
+    expect(head.at(-1)).toBe("他のデータで決めた値");
     const cell = panel.querySelector<HTMLTableCellElement>("tbody td.f1-hi");
     expect(cell?.textContent).toBe("0.90");
     expect(panel.querySelector("tbody td.f1-mid")?.textContent).toBe("0.70");
   });
 
-  it("explains the overfitting gap and names the datasets left out", () => {
-    const text = buildCrossPanel(input({ report })).textContent ?? "";
+  it("explains the overfitting gap, how to choose honestly, and names the datasets left out", () => {
+    const panel = buildCrossPanel(input({ report }));
+    const text = panel.textContent ?? "";
+    expect(panel.querySelector(".cross-heldout")?.textContent).toContain("0.55");
+    expect(panel.querySelector(".cross-heldout")?.textContent).toContain("一つ抜き");
     expect(text).toContain("0.86");
     expect(text).toContain("0.50");
     expect(text).toContain("0.78");

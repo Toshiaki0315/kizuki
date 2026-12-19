@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { message, open, save } from "@tauri-apps/plugin-dialog";
 import type { StreamEvent } from "./lib/progress";
+import type { RecoveredParts } from "./lib/recovery";
 import { isStreamEvent } from "./lib/progress";
 import { PROJECT_EXTENSION } from "./lib/project";
 import type { ComparisonResult, MethodMetadata, PythonStatus, SampleFile, Series } from "./types";
@@ -67,9 +68,11 @@ export const api = {
       if (e.payload === "close" || e.payload === "quit") handler(e.payload);
     }),
   leave: (request: LeaveRequest) => invoke<void>("leave", { request }),
-  /** Recovery file (src-tauri/src/recovery.rs): the unsaved work, offered back on the next launch. */
-  saveRecovery: (contents: string) => invoke<void>("save_recovery", { contents }),
-  readRecovery: () => invoke<string | null>("read_recovery"),
+  /** Recovery folder (src-tauri/src/recovery.rs): the unsaved work, offered back on the next launch. */
+  saveRecoveryWork: (contents: string) => invoke<void>("save_recovery_work", { contents }),
+  saveRecoveryResult: (methodId: string, contents: string) => invoke<void>("save_recovery_result", { methodId, contents }),
+  removeRecoveryResult: (methodId: string) => invoke<void>("remove_recovery_result", { methodId }),
+  readRecovery: () => invoke<RecoveredParts | null>("read_recovery"),
   clearRecovery: () => invoke<void>("clear_recovery"),
   /** "Restore the unsaved work?": restore is the default button; resolves to the clicked label. */
   askRecover: (text: string, title: string, labels: { restore: string; discard: string }) =>

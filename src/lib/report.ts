@@ -120,7 +120,7 @@ const SUMMARY_COLUMNS: MessageKey[] = [
 ];
 
 const EVAL_COLUMNS: MessageKey[] = [
-  "colDelay", "colFalseAlarms", "colFalseAlarmRate", "colDetectedEvents", "colPrecision", "colRecall", "colF1",
+  "colDelay", "colFalseAlarms", "colFalseAlarmRate", "colDetectedEvents", "colPrecision", "colRecall", "colF1", "colEventF1",
 ];
 
 function summaryColumns(input: ReportInput): MessageKey[] {
@@ -140,6 +140,7 @@ function evalCells(s: DetectionScore | null, L: Locale): Cell[] {
     fixed3(s.precision),
     fixed3(s.recall),
     fixed3(s.f1),
+    fixed3(s.eventF1),
   ];
 }
 

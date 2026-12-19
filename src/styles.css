@@ -917,6 +917,29 @@ body {
   font-size: 12px;
 }
 
+/* The user's own CSV files: marked, with a button to take them off the list. */
+.cross-dataset.added span {
+  font-style: italic;
+}
+
+.cross-remove {
+  border: none;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  padding: 0 2px;
+}
+
+.cross-remove:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.cross-add {
+  align-self: center;
+}
+
 .cross-scroll {
   overflow-x: auto;
 }

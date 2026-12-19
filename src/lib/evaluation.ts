@@ -32,6 +32,13 @@ export interface DetectionScore {
   precision: number | null;
   recall: number | null;
   f1: number | null;
+  /** Share of the anomalous periods flagged anywhere (null without a period). */
+  eventRecall: number | null;
+  /**
+   * F1 by period: point-wise precision with eventRecall. A slow degradation flagged only late in
+   * its period counts as found, which point-wise F1 does not show; false alarms still count.
+   */
+  eventF1: number | null;
 }
 
 export function truthMask(gt: GroundTruth, n: number): boolean[] {
@@ -58,6 +65,7 @@ export function truthSegments(gt: GroundTruth, n: number): Span[] {
 }
 
 const ratio = (a: number, b: number) => (b > 0 ? a / b : null);
+const harmonic = (a: number, b: number) => (a + b > 0 ? (2 * a * b) / (a + b) : 0);
 
 /**
  * Score one method's labels against the ground truth. The training range is left out:
@@ -98,6 +106,7 @@ export function scoreDetection(labels: ReadonlyArray<Label>, gt: GroundTruth, tr
   }
 
   const precision = ratio(truePositives, truePositives + falseAlarms);
+  const eventRecall = ratio(delays.length, events.length);
   const recall = ratio(truePositives, positives);
   const f1 = precision !== null && recall !== null && precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : null;
   return {
@@ -113,6 +122,8 @@ export function scoreDetection(labels: ReadonlyArray<Label>, gt: GroundTruth, tr
     precision,
     recall,
     f1: precision === 0 && recall === 0 ? 0 : f1,
+    eventRecall,
+    eventF1: eventRecall === null ? null : harmonic(precision ?? 0, eventRecall),
   };
 }
 

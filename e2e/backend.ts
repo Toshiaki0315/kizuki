@@ -76,10 +76,11 @@ export class Backend {
   readonly messages: string[] = [];
   /** What the page last told Rust: is there unsaved work? */
   unsaved = false;
-  /** The recovery file's contents (recovery.rs); it outlives a reload, as the file outlives the app. */
-  recovery: string | null = null;
-  /** How many times the page wrote the recovery file. */
-  recoveryWrites = 0;
+  /** The recovery folder (recovery.rs); it outlives a reload, as the folder outlives the app. */
+  recoveryWork: string | null = null;
+  recoveryResults: Record<string, string> = {};
+  /** Every write to the recovery folder: which part, and how many characters. */
+  recoveryWrites: { part: string; size: number }[] = [];
   /** Close / quit requests the page let through (leave.rs). */
   readonly left: string[] = [];
   /** Pause before forwarding each progress event, to make a run slow enough to cancel. */
@@ -148,14 +149,22 @@ export class Backend {
       case "plugin:dialog|message":
         this.messages.push(String(a.message));
         return this.nextMessage ?? "Cancel";
-      case "save_recovery":
-        this.recovery = String(a.contents);
-        this.recoveryWrites += 1;
+      case "save_recovery_work":
+        this.recoveryWork = String(a.contents);
+        this.recoveryWrites.push({ part: "work", size: this.recoveryWork.length });
+        return null;
+      case "save_recovery_result":
+        this.recoveryResults[String(a.methodId)] = String(a.contents);
+        this.recoveryWrites.push({ part: String(a.methodId), size: String(a.contents).length });
+        return null;
+      case "remove_recovery_result":
+        delete this.recoveryResults[String(a.methodId)];
         return null;
       case "read_recovery":
         return this.recovery;
       case "clear_recovery":
-        this.recovery = null;
+        this.recoveryWork = null;
+        this.recoveryResults = {};
         return null;
       case "set_unsaved":
         this.unsaved = Boolean(a.value);
@@ -232,6 +241,11 @@ export class Backend {
   }
 
   /** Close the window or quit while the page reported unsaved work, as the Rust side does. */
+  /** What read_recovery gives the page: nothing without the settings part. */
+  get recovery(): { work: string; results: Record<string, string> } | null {
+    return this.recoveryWork === null ? null : { work: this.recoveryWork, results: { ...this.recoveryResults } };
+  }
+
   requestLeave(page: Page, request: "close" | "quit"): Promise<void> {
     return page.evaluate((r) => window.__kizukiEmit("leave-requested", r), request);
   }

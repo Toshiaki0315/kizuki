@@ -154,6 +154,8 @@ describe("reports with a ground truth", () => {
     expect(zscore[at("誤検知率 (%)")]).toBe("100.0");
     expect(zscore[at("検知した異常区間")]).toBe("1 / 1");
     expect(zscore[at("F1")]).toBe("0.800");
+    expect(zscore[at("区間 F1")]).toBe("0.800");
+    expect(at("区間 F1")).toBe(at("F1") + 1);
     expect(lof[at("F1")]).toBe("");
   });
 

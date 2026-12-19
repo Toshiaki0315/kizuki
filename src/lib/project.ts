@@ -46,7 +46,7 @@ export interface ProjectInput {
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
 /** A result as saved: the labels follow from the scores and thresholds, so they are left out. */
-function withoutLabels(r: MethodResult): MethodResult {
+export function withoutLabels(r: MethodResult): MethodResult {
   if (r.status !== "ok") return r;
   const { labels: _labels, ...rest } = r;
   return rest as MethodResult;
@@ -105,6 +105,11 @@ export function parseProject(text: string): ProjectFile {
   } catch {
     throw new ProjectError("not JSON");
   }
+  return projectFrom(raw);
+}
+
+/** A parsed project file, checked as parseProject does. */
+export function projectFrom(raw: unknown): ProjectFile {
   if (!isObj(raw) || raw.format !== PROJECT_FORMAT) throw new ProjectError("not a Kizuki project");
   if (typeof raw.version !== "number" || raw.version > PROJECT_VERSION) throw new ProjectError(`unsupported version ${String(raw.version)}`);
   const data = isObj(raw.data) ? raw.data : {};

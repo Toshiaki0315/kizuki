@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { crossEvaluate, datasetName, defaultCrossDatasets, f1At, fromRelative, relativePosition, type DatasetRun } from "../lib/crossEval";
+import { crossEvaluate, datasetName, defaultCrossDatasets, f1At, f1Curve, fromRelative, relativePosition, type DatasetRun } from "../lib/crossEval";
+import { bestF1Threshold } from "../lib/evaluation";
 import type { MethodResultOk } from "../types";
 import { failed, ok } from "./fixtures";
 
@@ -47,6 +48,35 @@ describe("f1At", () => {
     expect(f1At(step(10, 5), gt, { start: 0, end: 6 }, 6)).toBe(0);
     // Everything flagged: 10 of 14 evaluated points are anomalous.
     expect(f1At(step(10, 5), gt, { start: 0, end: 6 }, -1)).toBeCloseTo((2 * 10) / (10 + 14));
+  });
+});
+
+describe("f1Curve", () => {
+  it("gives the same F1 as f1At at any threshold, without going through every point again", () => {
+    let seed = 7;
+    const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const scores = Array.from({ length: N }, (_, i) => (i === 3 || i === 15 ? null : Math.round(rand() * 8) / 2));
+    const gt = truthFrom(9);
+    const train = { start: 2, end: 6 };
+    const curve = f1Curve(scores, gt, train)!;
+    for (const threshold of [-1, 0, 0.5, 1, 1.25, 2, 3, 3.5, 4, 9]) {
+      expect(curve.at(threshold)).toBeCloseTo(f1At(scores, gt, train, threshold), 12);
+    }
+  });
+
+  it("finds the same best threshold as bestF1Threshold", () => {
+    let seed = 11;
+    const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let trial = 0; trial < 20; trial++) {
+      const scores = Array.from({ length: N }, (_, i) => (i === 7 ? null : i === 8 ? Infinity : Math.round(rand() * 10) / 2));
+      const gt = truthFrom(8 + (trial % 6));
+      const train = { start: 0, end: 5 };
+      expect(f1Curve(scores, gt, train)!.best()).toEqual(bestF1Threshold(scores, gt, train));
+    }
+  });
+
+  it("is missing when there is no anomaly to find", () => {
+    expect(f1Curve(step(10, 4), truthFrom(N), { start: 0, end: 6 })).toBeNull();
   });
 });
 
@@ -120,6 +150,28 @@ describe("crossEvaluate", () => {
     expect(row.meanTransfer).toBeLessThan(1);
   });
 
+  it("tries on each dataset the rule chosen on all the others together (leave one out)", () => {
+    // Scores are thresholds / 2 as positions (median 0, auto anomaly threshold 2).
+    // A: normal 0, anomalies 4. B: normals after training reach 3, anomalies 4. C: anomalies only 2.
+    const bScores = step(12, 4).map((v, i) => (i >= 6 && i < 12 ? 3 : v));
+    const runs = [
+      run("A", 10, [result("m", step(10, 4))]),
+      run("B", 12, [result("m", bScores)]),
+      run("C", 10, [result("m", step(10, 2))]),
+    ];
+    const [row] = crossEvaluate(runs, ["m"], "anomaly").rows;
+    const [a, b, c] = row.cells;
+    // Without A: B and C together are best at 1 (flags B's 3s and 4s, C's 2s); on A that separates.
+    expect(a?.heldOutF1).toBe(1);
+    // Without B: A and C are both separated at 1, which on B also flags its normal 3s.
+    expect(b?.heldOutF1).toBeCloseTo((2 * 8) / (8 + 14));
+    // Without C: A and B need 3.5; C's weak anomalies at 2 are then missed.
+    expect(c?.heldOutF1).toBe(0);
+    expect(row.meanHeldOut).toBeCloseTo((1 + 16 / 22 + 0) / 3);
+    // Honest, unlike the threshold tuned on each dataset's own answers.
+    expect(row.meanHeldOut!).toBeLessThan(row.meanBest!);
+  });
+
   it("summarises tuned, transferred and auto F1 over every method", () => {
     const bScores = step(12, 4).map((v, i) => (i >= 6 && i < 12 ? 3 : v));
     const runs = [
@@ -132,6 +184,8 @@ describe("crossEvaluate", () => {
     expect(summary.meanTransfer).toBeGreaterThan(0.5);
     expect(summary.meanTransfer).toBeLessThan(1);
     expect(summary.meanAuto).not.toBeNull();
+    // With two datasets, the rule chosen on "all the others" is the other one's.
+    expect(summary.meanHeldOut).toBeCloseTo(summary.meanTransfer!);
   });
 
   it("leaves out failed methods and datasets without anomalies to find", () => {

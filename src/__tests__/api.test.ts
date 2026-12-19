@@ -45,12 +45,22 @@ describe("recovery", () => {
     });
   });
 
-  it("writes, reads and clears the recovery file through Rust", async () => {
-    mocks.invoke.mockResolvedValueOnce(undefined).mockResolvedValueOnce("{}").mockResolvedValueOnce(undefined);
-    await api.saveRecovery("{}");
-    await expect(api.readRecovery()).resolves.toBe("{}");
+  it("writes the parts, reads and clears the recovery folder through Rust", async () => {
+    const parts = { work: "{}", results: { zscore: "{}" } };
+    mocks.invoke.mockResolvedValue(undefined);
+    mocks.invoke.mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined).mockResolvedValueOnce(parts);
+    await api.saveRecoveryWork("{}");
+    await api.saveRecoveryResult("zscore", "{}");
+    await api.removeRecoveryResult("iqr");
+    await expect(api.readRecovery()).resolves.toEqual(parts);
     await api.clearRecovery();
-    expect(mocks.invoke.mock.calls).toEqual([["save_recovery", { contents: "{}" }], ["read_recovery"], ["clear_recovery"]]);
+    expect(mocks.invoke.mock.calls).toEqual([
+      ["save_recovery_work", { contents: "{}" }],
+      ["save_recovery_result", { methodId: "zscore", contents: "{}" }],
+      ["remove_recovery_result", { methodId: "iqr" }],
+      ["read_recovery"],
+      ["clear_recovery"],
+    ]);
   });
 });
 

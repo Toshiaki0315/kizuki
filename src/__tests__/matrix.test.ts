@@ -66,6 +66,24 @@ describe("buildMatrixTable with ground truth", () => {
     expect(cells(1)[col("誤検知")].classList.contains("best")).toBe(true);
   });
 
+  it("adds F1 by period, which credits a late but sure detection", () => {
+    // "late" flags only the last point of the period from 3: point-wise F1 0.67, but the period was found.
+    const table = buildMatrixTable({
+      ...base,
+      results: [ok("zscore"), ok("late", [0, 0, 0, 0, 4])],
+      evaluation: { truth: { kind: "onset", index: 3 }, level: "warning", timestamps: null },
+    });
+    const head = [...table.querySelectorAll("th")];
+    const col = head.findIndex((th) => th.textContent === "区間 F1");
+    expect(col).toBe(head.findIndex((th) => th.textContent === "F1") + 1);
+    expect(head[col].getAttribute("title")).toContain("どこかで検知");
+    const cell = (i: number, c: number) => table.querySelectorAll("tbody tr")[i].querySelectorAll("td")[c];
+    expect([cell(0, col - 1).textContent, cell(0, col).textContent]).toEqual(["0.80", "0.80"]);
+    expect([cell(1, col - 1).textContent, cell(1, col).textContent]).toEqual(["0.67", "1.00"]);
+    expect(cell(0, col - 1).classList.contains("best")).toBe(true);
+    expect(cell(1, col).classList.contains("best")).toBe(true);
+  });
+
   it("shows a missed event", () => {
     const table = buildMatrixTable({
       ...base,

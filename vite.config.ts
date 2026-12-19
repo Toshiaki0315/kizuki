@@ -18,9 +18,10 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       include: ["src/**/*.ts"],
-      // app.ts wires the panels to the Tauri commands (api.ts) and main.ts starts it: the GUI
-      // tests in e2e/ run them, so only the logic and UI modules count for unit coverage.
-      exclude: ["src/__tests__/**", "src/app.ts", "src/api.ts", "src/main.ts", "src/types.ts"],
+      // render.ts builds and draws the screen, app.ts connects it to the Tauri events and main.ts
+      // starts it: the GUI tests in e2e/ run them. The state, the actions and the work (state.ts,
+      // actions.ts, work.ts) are unit tested with api.ts stood in for.
+      exclude: ["src/__tests__/**", "src/app.ts", "src/render.ts", "src/api.ts", "src/main.ts", "src/types.ts"],
       reporter: ["text-summary", "text"],
       thresholds: { statements: 90, lines: 90, functions: 90, branches: 85 },
     },

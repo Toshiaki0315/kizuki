@@ -81,6 +81,29 @@ describe("scoreDetection", () => {
     expect(s.f1).toBeNull();
   });
 
+  it("scores by period too: a period flagged anywhere counts as found, false alarms still count point by point", () => {
+    // A slow degradation from 4 on, flagged only near its end: point-wise recall is low ...
+    const gt: GroundTruth = { kind: "onset", index: 4 };
+    const late = scoreDetection(L("NNNNNNNNAA"), gt, noTrain, "anomaly");
+    expect(late.recall).toBeCloseTo(2 / 6);
+    expect(late.f1).toBeCloseTo(0.5);
+    // ... but the period was found, without a false alarm.
+    expect(late.eventRecall).toBe(1);
+    expect(late.eventF1).toBe(1);
+    // A false alarm lowers it through the (point-wise) precision: 2 of 3 flags hit.
+    const alarm = scoreDetection(L("NANNNNNNAA"), gt, noTrain, "anomaly");
+    expect(alarm.eventF1).toBeCloseTo((2 * (2 / 3) * 1) / (2 / 3 + 1));
+    // Two periods, one found.
+    const two = scoreDetection(L("NAANNNAANN"), { kind: "labels", labels: [0, 1, 1, 0, 0, 0, 0, 0, 1, 1] }, noTrain, "anomaly");
+    expect(two.eventRecall).toBe(0.5);
+    expect(two.eventF1).toBeCloseTo((2 * 0.5 * 0.5) / (0.5 + 0.5));
+  });
+
+  it("has no period score without a period, and 0 when nothing is flagged", () => {
+    expect(scoreDetection(L("NNAA"), { kind: "labels", labels: [0, 0, 0, 0] }, noTrain, "anomaly")).toMatchObject({ eventRecall: null, eventF1: null });
+    expect(scoreDetection(L("NNNN"), { kind: "onset", index: 2 }, noTrain, "anomaly")).toMatchObject({ eventRecall: 0, eventF1: 0 });
+  });
+
   it("evaluates every event of a label column separately", () => {
     const gt: GroundTruth = { kind: "labels", labels: [0, 1, 1, 1, 0, 0, 1, 1, 0, 0] };
     const s = scoreDetection(L("..A.....W."), gt, noTrain, "warning");

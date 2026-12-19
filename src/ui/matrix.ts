@@ -1,4 +1,4 @@
-import { localized, t } from "../i18n";
+import { localized, t, type MessageKey } from "../i18n";
 import { effectiveThresholds, evaluateResult, isStale, scoreResult, type EvaluationSetting, type ThresholdOverrides } from "../lib/derive";
 import { minMaxDownsample } from "../lib/downsample";
 import { formatDelay, type DetectionScore } from "../lib/evaluation";
@@ -60,7 +60,10 @@ export interface MatrixInput {
   evaluation?: EvaluationSetting | null;
 }
 
-const EVAL_HEAD = ["colDelay", "colFalseAlarms", "colDetectedEvents", "colF1"] as const;
+const EVAL_HEAD = ["colDelay", "colFalseAlarms", "colDetectedEvents", "colF1", "colEventF1"] as const;
+
+/** Headers that need a word of explanation (shown on hover). */
+const HEAD_HINT: Partial<Record<MessageKey, MessageKey>> = { colEventF1: "colEventF1Hint" };
 
 type Better = "low" | "high";
 
@@ -70,6 +73,7 @@ const EVAL_RANK: Array<[Better, (s: DetectionScore) => number | null]> = [
   ["low", (s) => s.falseAlarms],
   ["high", (s) => (s.events ? s.detectedEvents : null)],
   ["high", (s) => s.f1],
+  ["high", (s) => s.eventF1],
 ];
 
 export function formatPoints(n: number, locale: Locale): string {
@@ -86,6 +90,7 @@ function evalCells(s: DetectionScore, setting: EvaluationSetting, locale: Locale
     el("td", { text: formatPoints(s.falseAlarms, locale) }),
     el("td", { class: missed ? "missed" : "", text: s.events ? `${s.detectedEvents} / ${s.events}` : "—" }),
     el("td", { text: s.f1 === null ? "—" : s.f1.toFixed(2) }),
+    el("td", { text: s.eventF1 === null ? "—" : s.eventF1.toFixed(2) }),
   ];
 }
 
@@ -97,6 +102,11 @@ function markBest(scored: Array<[DetectionScore, HTMLTableCellElement[]]>): void
     const best = better === "low" ? Math.min(...values) : Math.max(...values);
     for (const [s, cells] of scored) if (value(s) === best) cells[col].classList.add("best");
   });
+}
+
+function headCell(key: MessageKey, locale: Locale): HTMLTableCellElement {
+  const hint = HEAD_HINT[key];
+  return el("th", { text: t(locale, key), attrs: hint ? { title: t(locale, hint) } : {} });
 }
 
 export function buildMatrixTable(input: MatrixInput): HTMLTableElement {
@@ -137,7 +147,7 @@ export function buildMatrixTable(input: MatrixInput): HTMLTableElement {
   });
   markBest(scored);
   return el("table", { class: "data-table matrix" }, [
-    el("thead", {}, [el("tr", {}, head.map((k) => el("th", { text: t(locale, k) })))]),
+    el("thead", {}, [el("tr", {}, head.map((k) => headCell(k, locale)))]),
     el("tbody", {}, rows),
   ]);
 }

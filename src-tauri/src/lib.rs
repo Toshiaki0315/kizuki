@@ -145,20 +145,37 @@ fn set_unsaved(unsaved: State<'_, leave::Unsaved>, value: bool) {
     unsaved.set(value);
 }
 
-/// Folder of the recovery file (the app's data folder).
+/// The recovery folder, in the app's data folder (see recovery.rs).
 fn recovery_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
-    app.path().app_data_dir().map_err(|e| e.to_string())
+    Ok(recovery::dir(
+        &app.path().app_data_dir().map_err(|e| e.to_string())?,
+    ))
 }
 
-/// Keep the unsaved work where the next launch can find it (see recovery.rs).
+/// Keep the settings of the unsaved work where the next launch can find them.
 #[tauri::command]
-async fn save_recovery(app: AppHandle, contents: String) -> Result<(), String> {
-    recovery::write(&recovery_dir(&app)?, &contents)
+async fn save_recovery_work(app: AppHandle, contents: String) -> Result<(), String> {
+    recovery::write_work(&recovery_dir(&app)?, &contents)
+}
+
+/// Keep one method's result of the unsaved work.
+#[tauri::command]
+async fn save_recovery_result(
+    app: AppHandle,
+    method_id: String,
+    contents: String,
+) -> Result<(), String> {
+    recovery::write_result(&recovery_dir(&app)?, &method_id, &contents)
+}
+
+#[tauri::command]
+async fn remove_recovery_result(app: AppHandle, method_id: String) -> Result<(), String> {
+    recovery::remove_result(&recovery_dir(&app)?, &method_id)
 }
 
 /// Work left unsaved by the last run, if any.
 #[tauri::command]
-async fn read_recovery(app: AppHandle) -> Result<Option<String>, String> {
+async fn read_recovery(app: AppHandle) -> Result<Option<recovery::Recovered>, String> {
     recovery::read(&recovery_dir(&app)?)
 }
 
@@ -253,7 +270,9 @@ pub fn run() {
             set_menu_enabled,
             set_unsaved,
             leave,
-            save_recovery,
+            save_recovery_work,
+            save_recovery_result,
+            remove_recovery_result,
             read_recovery,
             clear_recovery
         ])

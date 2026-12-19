@@ -1,6 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { isRunning, SETUP_COMMAND } from "./backend";
+import { isRunning, SAMPLES, SETUP_COMMAND } from "./backend";
 import { expect, openApp, test } from "./fixtures";
 
 const tab = (name: string) => `.tabs .tab:has-text("${name}")`;
@@ -97,11 +97,22 @@ test("all methods are compared and evaluated against a ground truth", async ({ a
   await expect(app.locator(".busy")).toBeHidden({ timeout: 90_000 });
   await expect(app.locator("table.matrix thead")).toContainText("検知遅れ");
   await expect(app.locator("table.matrix td.best").first()).toBeVisible();
+  // F1 by period sits next to the point-wise F1, explained on hover, and never below it here:
+  // the period is one long degradation, found by every method that flags it at all.
+  const head = await app.locator("table.matrix thead th").allTextContents();
+  const [f1Col, periodCol] = [head.indexOf("F1"), head.indexOf("区間 F1")];
+  expect(periodCol).toBe(f1Col + 1);
+  await expect(app.locator("table.matrix thead th").nth(periodCol)).toHaveAttribute("title", /どこかで検知/);
+  const column = async (c: number) => (await app.locator(`table.matrix tbody tr td:nth-child(${c + 1})`).allTextContents()).map(Number);
+  const [pointF1, periodF1] = [await column(f1Col), await column(periodCol)];
+  expect(periodF1.every((v, i) => v >= pointF1[i])).toBe(true);
+  expect(periodF1.some((v, i) => v > pointF1[i])).toBe(true);
   await expect(app.locator(".eval-note")).toContainText("点目以降を異常");
 
   // The signal tab shows the same evaluation for the chosen method.
   await app.locator("table.matrix tbody tr").first().click();
   await expect(app.locator(".thr-eval")).toContainText("評価:");
+  await expect(app.locator(".thr-eval")).toContainText("区間 F1");
 });
 
 test("a sample with a label column is evaluated against it without setting anything", async ({ app }) => {
@@ -146,6 +157,12 @@ test("every method is evaluated across the labeled samples, with the overfitting
   const note = (await app.locator(".cross-overfit").textContent()) ?? "";
   const [best, transfer] = [...note.matchAll(/(\d\.\d\d)/g)].map((m) => Number(m[1]));
   expect(best).toBeGreaterThan(transfer);
+  // The honest way: a rule chosen on the other datasets only (leave one out), tried on each.
+  await expect(app.locator(".cross-table thead th").last()).toHaveText("他のデータで決めた値");
+  const honest = (await app.locator(".cross-heldout").textContent()) ?? "";
+  expect(honest).toContain("一つ抜き交差検証");
+  const [heldOut] = [...honest.matchAll(/(\d\.\d\d)/g)].map((m) => Number(m[1]));
+  expect(heldOut).toBeLessThanOrEqual(best);
 
   // Fewer than two datasets cannot be compared; the open CSV was left alone.
   const checked = app.locator(".cross-datasets input:checked");
@@ -154,6 +171,38 @@ test("every method is evaluated across the labeled samples, with the overfitting
   await expect(checked).toHaveCount(1);
   await expect(app.locator(".cross-run")).toBeDisabled();
   expect(await app.locator(".sample-select").inputValue()).toBe(before);
+});
+
+test("your own labeled CSV can be added to the evaluation across datasets, and taken off again", async ({ app, backend }) => {
+  test.setTimeout(180_000);
+  const mine = join(backend.outDir, "自社ライン-振動.csv");
+  copyFileSync(join(SAMPLES, "冷却ファン-軸受振動(正解付き).csv"), mine);
+  await app.locator('.tabs .tab:has-text("データセット横断評価")').click();
+  const list = app.locator(".cross-datasets");
+  // Keep one sample, then add the file: it is chosen at once.
+  const checked = list.locator("input:checked");
+  while ((await checked.count()) > 1) await checked.first().click();
+  backend.nextOpen = mine;
+  await list.locator(".cross-add").click();
+  const added = list.locator(".cross-dataset.added");
+  await expect(added).toHaveText(/自社ライン-振動/);
+  await expect(added.locator("input")).toBeChecked();
+  await expect(checked).toHaveCount(2);
+
+  await app.locator(".cross-run").click();
+  await expect(app.locator(".cross-table tbody tr")).toHaveCount(20, { timeout: 150_000 });
+  await expect(app.locator(".cross-table thead th").nth(2)).toHaveText("自社ライン-振動");
+
+  // Remembered on the next launch; taken off, it stays off.
+  await app.reload();
+  await app.locator('.tabs .tab:has-text("データセット横断評価")').click();
+  await expect(added).toHaveCount(1);
+  await added.locator(".cross-remove").click();
+  await expect(added).toHaveCount(0);
+  await app.reload();
+  await app.locator('.tabs .tab:has-text("データセット横断評価")').click();
+  await expect(app.locator(".cross-datasets .cross-dataset")).toHaveCount(33);
+  expect(existsSync(mine)).toBe(true);
 });
 
 test("the evaluation across datasets can be cancelled, and stops Python", async ({ app, backend }) => {
@@ -291,7 +340,15 @@ test("work left unsaved when the app ends without asking is offered back on the 
   await app.locator(".method-picker button").click();
   await expect(threshold).not.toHaveClass(/disabled/);
   await expect.poll(() => backend.recovery, { timeout: 10_000 }).not.toBeNull();
-  expect(JSON.parse(backend.recovery!).results.zscore.status).toBe("ok");
+  // The settings and the result are kept apart: moving a threshold rewrites only the settings.
+  await expect.poll(() => backend.recovery?.results.zscore).toBeDefined();
+  expect(JSON.parse(backend.recovery!.results.zscore).status).toBe("ok");
+  expect(JSON.parse(backend.recovery!.work).recovery_results).toEqual(["zscore"]);
+  const written = backend.recoveryWrites.length;
+  await app.locator(".threshold-card input.num").first().fill("2.5");
+  await app.locator(".threshold-card input.num").first().press("Enter");
+  await expect.poll(() => backend.recoveryWrites.length, { timeout: 10_000 }).toBeGreaterThan(written);
+  expect(backend.recoveryWrites.slice(written).map((w) => w.part)).toEqual(["work"]);
 
   // macOS ends the app without asking (Dock → Quit): on the next launch it is offered back.
   backend.nextMessage = "復元する";
