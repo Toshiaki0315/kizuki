@@ -36,6 +36,18 @@ def compute_auto_thresholds(
     }
 
 
+def thin_rows(X: np.ndarray, max_rows: int) -> np.ndarray:
+    """At most `max_rows` rows, evenly spaced from the first to the last (X itself if it is small).
+
+    For methods whose cost grows with the square of the training size (KDE, One-Class SVM):
+    a long, steady normal range carries little more information than an even sample of it.
+    """
+    n = len(X)
+    if n <= max_rows:
+        return X
+    return X[np.unique(np.round(np.linspace(0, n - 1, max_rows)).astype(int))]
+
+
 def train_split_index(n_samples: int, train_ratio: float) -> int:
     """Index where the normal training range ends (at least 10, at most n_samples - 1)."""
     return max(10, min(n_samples - 1, int(n_samples * train_ratio)))

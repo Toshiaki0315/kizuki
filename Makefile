@@ -38,7 +38,7 @@ test-py:
 	.venv/bin/python -m pytest tests/ --cov=methods --cov-report=term-missing
 
 test-ts:
-	npm test
+	npm run test:coverage
 
 test-rs:
 	cd src-tauri && cargo test

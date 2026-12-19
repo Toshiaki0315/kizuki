@@ -56,6 +56,14 @@ export class Backend {
   /** Path the next save dialog returns. */
   nextSave: string | null = null;
   readonly menuEnabled: Record<string, boolean> = {};
+  /** Answer of the next message dialog: a button label (null = the dialog is closed, i.e. cancel). */
+  nextMessage: string | null = null;
+  /** Message dialogs shown so far (their text). */
+  readonly messages: string[] = [];
+  /** What the page last told Rust: is there unsaved work? */
+  unsaved = false;
+  /** Close / quit requests the page let through (leave.rs). */
+  readonly left: string[] = [];
   /** Pause before forwarding each progress event, to make a run slow enough to cancel. */
   streamDelayMs = 0;
   private running: ChildProcess | null = null;
@@ -110,6 +118,16 @@ export class Backend {
         return this.nextOpen;
       case "plugin:dialog|save":
         return this.nextSave;
+      case "plugin:dialog|message":
+        this.messages.push(String(a.message));
+        return this.nextMessage ?? "Cancel";
+      case "set_unsaved":
+        this.unsaved = Boolean(a.value);
+        return null;
+      case "leave":
+        this.unsaved = false;
+        this.left.push(String(a.request));
+        return null;
       default:
         throw new Error(`Unexpected command in E2E test: ${cmd}`);
     }
@@ -170,6 +188,11 @@ export class Backend {
   /** Send a menu click to the page, as the Rust side does. */
   menu(page: Page, action: string): Promise<void> {
     return page.evaluate((id) => window.__kizukiEmit("menu", id), action);
+  }
+
+  /** Close the window or quit while the page reported unsaved work, as the Rust side does. */
+  requestLeave(page: Page, request: "close" | "quit"): Promise<void> {
+    return page.evaluate((r) => window.__kizukiEmit("leave-requested", r), request);
   }
 
   dispose(): void {

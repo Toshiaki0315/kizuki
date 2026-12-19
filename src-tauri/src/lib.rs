@@ -1,3 +1,4 @@
+mod leave;
 mod menu;
 mod project;
 mod python_bridge;
@@ -137,6 +138,40 @@ fn read_project(path: String) -> Result<String, String> {
     project::read_project(Path::new(&path))
 }
 
+/// The page reports whether it has work that is not saved in a project (see leave.rs).
+#[tauri::command]
+fn set_unsaved(unsaved: State<'_, leave::Unsaved>, value: bool) {
+    unsaved.set(value);
+}
+
+/// The page has dealt with unsaved work: close the window or quit, as the user asked.
+#[tauri::command]
+fn leave(
+    app: AppHandle,
+    unsaved: State<'_, leave::Unsaved>,
+    request: leave::Leave,
+) -> Result<(), String> {
+    match unsaved.confirm(request) {
+        leave::Leave::Close => match app.get_webview_window("main") {
+            Some(window) => window.destroy().map_err(|e| e.to_string()),
+            None => Ok(()),
+        },
+        leave::Leave::Quit => {
+            app.exit(0);
+            Ok(())
+        }
+    }
+}
+
+/// Close the window or quit now, or ask the page first while work is unsaved.
+fn request_leave<R: tauri::Runtime>(app: &AppHandle<R>, request: leave::Leave) -> bool {
+    let held = app.state::<leave::Unsaved>().on_request(request);
+    if let Some(request) = held {
+        let _ = app.emit(leave::LEAVE_EVENT, request);
+    }
+    held.is_some()
+}
+
 /// Enable or disable a group of menu items: "export" (needs results) or "project" (needs data).
 #[tauri::command]
 fn set_menu_enabled(app: AppHandle, group: String, enabled: bool) -> Result<(), String> {
@@ -149,10 +184,23 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Arc::new(stream::Job::default()))
+        .manage(leave::Unsaved::default())
         .menu(menu::build)
         .on_menu_event(|app, event| {
-            if let Some(action) = menu::action_for_id(event.id().as_ref()) {
+            let id = event.id().as_ref();
+            if id == leave::QUIT_ID {
+                if !request_leave(app, leave::Leave::Quit) {
+                    app.exit(0);
+                }
+            } else if let Some(action) = menu::action_for_id(id) {
                 let _ = app.emit(menu::MENU_EVENT, action);
+            }
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if request_leave(window.app_handle(), leave::Leave::Close) {
+                    api.prevent_close();
+                }
             }
         })
         .setup(|app| {
@@ -179,7 +227,9 @@ pub fn run() {
             save_report,
             save_project,
             read_project,
-            set_menu_enabled
+            set_menu_enabled,
+            set_unsaved,
+            leave
         ])
         .run(tauri::generate_context!())
         .expect("error while running Kizuki");

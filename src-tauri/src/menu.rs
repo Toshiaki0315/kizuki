@@ -8,6 +8,8 @@ use tauri::menu::{
 };
 use tauri::{AppHandle, Runtime};
 
+use crate::leave::QUIT_ID;
+
 /// Event the page listens to; its payload is the action id (e.g. "open-csv").
 pub const MENU_EVENT: &str = "menu";
 
@@ -82,6 +84,15 @@ impl Item {
         }
     }
 
+    /// Id of an item Rust handles itself: Quit, which first checks for unsaved work
+    /// (see leave.rs). macOS would quit on the predefined item without asking.
+    pub fn app_id(self) -> Option<&'static str> {
+        match self {
+            Item::Quit => Some(QUIT_ID),
+            _ => None,
+        }
+    }
+
     pub fn initially_enabled(self) -> bool {
         !Group::Export.items().contains(&self) && !Group::Project.items().contains(&self)
     }
@@ -92,6 +103,7 @@ impl Item {
             Item::OpenCsv => Some("CmdOrCtrl+O"),
             Item::OpenProject => Some("CmdOrCtrl+Shift+O"),
             Item::SaveProject => Some("CmdOrCtrl+S"),
+            Item::Quit => Some("CmdOrCtrl+Q"),
             _ => None,
         }
     }
@@ -216,7 +228,7 @@ fn append<R: Runtime>(
     item: Item,
     name: &str,
 ) -> tauri::Result<()> {
-    if let Some(id) = item.action() {
+    if let Some(id) = item.action().or(item.app_id()) {
         let text = label(item, name).unwrap_or_default();
         let entry = MenuItem::with_id(app, id, text, item.initially_enabled(), item.accelerator())?;
         return submenu.append(&entry);
@@ -238,7 +250,8 @@ fn predefined<R: Runtime>(
         | Item::SaveProject
         | Item::ExportHtml
         | Item::ExportSummary
-        | Item::ExportPoints => {
+        | Item::ExportPoints
+        | Item::Quit => {
             unreachable!("app actions are plain menu items")
         }
         Item::About => {
@@ -253,7 +266,6 @@ fn predefined<R: Runtime>(
         Item::Hide => PredefinedMenuItem::hide(app, t),
         Item::HideOthers => PredefinedMenuItem::hide_others(app, t),
         Item::ShowAll => PredefinedMenuItem::show_all(app, t),
-        Item::Quit => PredefinedMenuItem::quit(app, t),
         Item::CloseWindow => PredefinedMenuItem::close_window(app, t),
         Item::Undo => PredefinedMenuItem::undo(app, t),
         Item::Redo => PredefinedMenuItem::redo(app, t),
@@ -446,6 +458,17 @@ mod tests {
     fn project_shortcuts() {
         assert_eq!(Item::SaveProject.accelerator(), Some("CmdOrCtrl+S"));
         assert_eq!(Item::OpenProject.accelerator(), Some("CmdOrCtrl+Shift+O"));
+    }
+
+    #[test]
+    fn quit_is_handled_by_the_app_so_unsaved_work_is_not_lost() {
+        assert_eq!(Item::Quit.app_id(), Some(QUIT_ID));
+        assert_eq!(Item::Quit.accelerator(), Some("CmdOrCtrl+Q"));
+        assert!(Item::Quit.initially_enabled());
+        // Rust handles it: it is not sent to the page as a menu action.
+        assert_eq!(Item::Quit.action(), None);
+        assert_eq!(action_for_id(QUIT_ID), None);
+        assert_eq!(Item::Copy.app_id(), None);
     }
 
     #[test]

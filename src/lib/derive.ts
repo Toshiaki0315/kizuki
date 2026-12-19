@@ -1,5 +1,5 @@
 import type { MethodResult, MethodResultOk, SampleFile, Thresholds } from "../types";
-import { scoreDetection, type DetectionScore, type DetectLevel, type GroundTruth } from "./evaluation";
+import { bestF1Threshold, scoreDetection, type DetectionScore, type DetectLevel, type GroundTruth } from "./evaluation";
 import { evaluate, type Evaluation } from "./thresholds";
 
 export type ThresholdOverrides = Record<string, Thresholds>;
@@ -30,6 +30,25 @@ export interface EvaluationSetting {
 export function scoreResult(result: MethodResultOk, overrides: ThresholdOverrides, setting: EvaluationSetting): DetectionScore {
   const train = { start: result.train_start_index ?? 0, end: result.train_end_index };
   return scoreDetection(evaluateResult(result, overrides).labels, setting.truth, train, setting.level);
+}
+
+/** A threshold that fits the ground truth best, for the threshold that decides a detection. */
+export interface SuggestedThreshold {
+  which: keyof Thresholds;
+  value: number;
+  f1: number;
+}
+
+/**
+ * The threshold that fits the ground truth best: the warning threshold when any flag counts as
+ * a detection, the anomaly threshold when only anomalies do. Null when there is nothing to find.
+ */
+export function suggestThreshold(result: MethodResultOk, setting: EvaluationSetting): SuggestedThreshold | null {
+  const train = { start: result.train_start_index ?? 0, end: result.train_end_index };
+  const best = bestF1Threshold(result.scores, setting.truth, train);
+  if (!best) return null;
+  const which = setting.level === "warning" ? "warning_threshold" : "anomaly_threshold";
+  return { which, value: best.threshold, f1: best.f1 };
 }
 
 /** A result is stale when the training range (start or end) changed after it was computed. */

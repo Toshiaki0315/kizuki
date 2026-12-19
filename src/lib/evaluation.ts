@@ -116,6 +116,58 @@ export function scoreDetection(labels: ReadonlyArray<Label>, gt: GroundTruth, tr
   };
 }
 
+export interface ThresholdSuggestion {
+  /** Flag points whose score is at or above this value. */
+  threshold: number;
+  f1: number;
+  precision: number;
+  recall: number;
+}
+
+/**
+ * The single threshold whose detections (score >= threshold) match the ground truth best, by
+ * point-wise F1 outside the training range: the same points and rule as `scoreDetection`.
+ * It lies halfway between two neighbouring scores, so it does not sit on a data point.
+ * Ties go to the higher threshold (fewer false alarms). Null when there is nothing to find.
+ */
+export function bestF1Threshold(
+  scores: ReadonlyArray<number | null>,
+  gt: GroundTruth,
+  train: Span,
+): ThresholdSuggestion | null {
+  const truth = truthMask(gt, scores.length);
+  const points: Array<[number, boolean]> = [];
+  let positives = 0;
+  scores.forEach((score, i) => {
+    if (i >= train.start && i < train.end) return;
+    if (truth[i]) positives += 1;
+    if (score !== null && Number.isFinite(score)) points.push([score, truth[i]]);
+  });
+  if (positives === 0 || points.length === 0) return null;
+  points.sort((a, b) => b[0] - a[0]);
+
+  let tp = 0;
+  let fp = 0;
+  let best: { at: number; tp: number; fp: number; f1: number } | null = null;
+  for (let i = 0; i < points.length; i++) {
+    if (points[i][1]) tp += 1;
+    else fp += 1;
+    // Only between distinct scores: every point with the same score is flagged together.
+    if (i + 1 < points.length && points[i + 1][0] === points[i][0]) continue;
+    const f1 = (2 * tp) / (tp + fp + positives);
+    if (tp > 0 && (!best || f1 > best.f1)) best = { at: i, tp, fp, f1 };
+  }
+  if (!best) return null;
+  const score = points[best.at][0];
+  const below = points[best.at + 1]?.[0];
+  return {
+    threshold: below === undefined ? score : (score + below) / 2,
+    f1: best.f1,
+    precision: best.tp / (best.tp + best.fp),
+    recall: best.tp / positives,
+  };
+}
+
 /** Milliseconds between two points, when both timestamps parse as dates. */
 export function durationMs(timestamps: ReadonlyArray<string> | null, from: number, to: number): number | null {
   if (!timestamps) return null;

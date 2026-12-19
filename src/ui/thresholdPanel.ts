@@ -1,5 +1,5 @@
 import { t } from "../i18n";
-import { sliderRange } from "../lib/derive";
+import { sliderRange, type SuggestedThreshold } from "../lib/derive";
 import { formatNumber } from "../lib/format";
 import { formatParam } from "../lib/params";
 import type { Locale, MethodResultOk, Thresholds } from "../types";
@@ -20,8 +20,16 @@ export interface ThresholdPanelHandlers {
 
 export interface ThresholdPanel {
   root: HTMLElement;
-  /** Refresh the values, detection counts and (when a ground truth is set) the evaluation line. */
-  update(thr: Thresholds, counts: { warning: number; anomaly: number }, evaluation?: string | null): void;
+  /**
+   * Refresh the values, detection counts and, when a ground truth is set, the evaluation line
+   * and the threshold that fits it best.
+   */
+  update(
+    thr: Thresholds,
+    counts: { warning: number; anomaly: number },
+    evaluation?: string | null,
+    suggestion?: SuggestedThreshold | null,
+  ): void;
 }
 
 interface Control {
@@ -59,6 +67,39 @@ function control(state: ThresholdPanelState, which: keyof Thresholds, handlers: 
   };
 }
 
+interface SuggestionBox {
+  root: HTMLElement;
+  update(thr: Thresholds, suggestion: SuggestedThreshold | null | undefined): void;
+}
+
+/** "Best fit to the ground truth" with a button to use it, and a reminder that it is overfitted. */
+function suggestionBox(L: Locale, handlers: ThresholdPanelHandlers): SuggestionBox {
+  let current: SuggestedThreshold | null = null;
+  const text = el("span");
+  const apply = el("button", {
+    class: "btn small",
+    on: { click: () => current && handlers.onThreshold(current.which, current.value) },
+  });
+  apply.disabled = true;
+  const root = el("div", { class: "small thr-suggest hidden" }, [
+    el("div", { class: "row" }, [text, apply]),
+    el("div", { class: "muted", text: t(L, "suggestOverfit") }),
+  ]);
+  return {
+    root,
+    update(thr, suggestion) {
+      current = suggestion ?? null;
+      root.classList.toggle("hidden", !current);
+      if (!current) return;
+      const name = t(L, current.which === "warning_threshold" ? "suggestWarning" : "suggestAnomaly");
+      text.textContent = t(L, "suggestThreshold", { name, value: formatNumber(current.value), f1: current.f1.toFixed(2) });
+      const applied = Math.abs(thr[current.which] - current.value) <= 1e-9 * Math.max(1, Math.abs(current.value));
+      apply.disabled = applied;
+      apply.textContent = t(L, applied ? "suggestApplied" : "suggestApply");
+    },
+  };
+}
+
 /** Sidebar card: tune the warning/anomaly thresholds and the parameters of the method whose scores are shown. */
 export function buildThresholdPanel(state: ThresholdPanelState, handlers: ThresholdPanelHandlers): ThresholdPanel {
   const { result: r, locale: L } = state;
@@ -71,12 +112,14 @@ export function buildThresholdPanel(state: ThresholdPanelState, handlers: Thresh
   const reset = el("button", { class: "btn small ghost", text: t(L, "resetThresholds"), on: { click: () => handlers.onReset() } });
   update.disabled = reset.disabled = !r;
   const evalLine = el("div", { class: "small thr-eval hidden" });
+  const suggest = suggestionBox(L, handlers);
   const root = el("div", { class: `card threshold-card${r ? "" : " disabled"}` }, [
     el("div", { class: "panel-title", text: t(L, "thresholdPanel") }),
     el("div", { class: "muted small", text: r ? t(L, "thresholdTarget", { name: state.methodName ?? r.method_id }) : t(L, "thresholdDisabled") }),
     warning.root,
     anomaly.root,
     evalLine,
+    suggest.root,
     el("div", { class: "params" }, [
       el("div", { class: "muted small", text: t(L, "hyperparams") }),
       ...params.map((input) => el("label", { class: "param-row small" }, [el("span", { text: input.name }), input])),
@@ -85,11 +128,12 @@ export function buildThresholdPanel(state: ThresholdPanelState, handlers: Thresh
   ]);
   return {
     root,
-    update(thr, counts, evaluation) {
+    update(thr, counts, evaluation, suggestion) {
       warning.update(thr, counts.warning);
       anomaly.update(thr, counts.anomaly);
       evalLine.textContent = evaluation ?? "";
       evalLine.classList.toggle("hidden", !evaluation);
+      suggest.update(thr, suggestion);
     },
   };
 }

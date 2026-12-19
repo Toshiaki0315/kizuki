@@ -5,6 +5,7 @@ import {
   isStale,
   pickDefaultSample,
   sliderRange,
+  suggestThreshold,
 } from "../lib/derive";
 import type { MethodResultOk, SampleFile } from "../types";
 
@@ -79,5 +80,20 @@ describe("defaults", () => {
     expect(pickDefaultSample([s("A-1.csv"), s("CNCフライス盤-振動.csv")])?.file_name).toBe("CNCフライス盤-振動.csv");
     expect(pickDefaultSample([s("A-1.csv")])?.file_name).toBe("A-1.csv");
     expect(pickDefaultSample([])).toBeUndefined();
+  });
+});
+
+describe("suggestThreshold", () => {
+  const setting = (level: "warning" | "anomaly") => ({ truth: { kind: "onset" as const, index: 3 }, level, timestamps: null });
+
+  it("suggests the threshold that decides a detection: the warning one, or the anomaly one", () => {
+    const r = result({ scores: [0, 1, 1, 2.5, 4], train_end_index: 2 });
+    expect(suggestThreshold(r, setting("warning"))).toMatchObject({ which: "warning_threshold", f1: 1 });
+    expect(suggestThreshold(r, setting("anomaly"))).toMatchObject({ which: "anomaly_threshold", f1: 1 });
+    expect(suggestThreshold(r, setting("warning"))!.value).toBeCloseTo(1.75);
+  });
+
+  it("has nothing to suggest when no anomaly lies outside the training range", () => {
+    expect(suggestThreshold(result({ train_end_index: 5 }), setting("warning"))).toBeNull();
   });
 });

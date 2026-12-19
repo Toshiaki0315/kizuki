@@ -103,6 +103,28 @@ test("all methods are compared and evaluated against a ground truth", async ({ a
   await expect(app.locator(".thr-eval")).toContainText("評価:");
 });
 
+test("a sample with a label column is evaluated against it without setting anything", async ({ app }) => {
+  await app.locator(".sample-select").selectOption(await sampleValue(app, "搬送ロボット-モーター電流(正解付き).csv"));
+  await expect(app.locator(".truth-card .truth-csv")).toContainText("「label」を使っています (異常区間 4個・230点)");
+  await expect(app.locator(".truth-card input[type=checkbox]")).toHaveCount(0);
+  // The label column is the ground truth only, not a second feature.
+  await expect(app.locator(".chart").first()).not.toContainText("label");
+
+  await app.locator(".method-picker button").click();
+  await expect(app.locator(".thr-eval")).toContainText("評価:");
+  await expect(app.locator(".thr-eval")).toContainText("F1");
+
+  // The best-fit threshold, once applied, gives the F1 it promised.
+  const suggest = app.locator(".thr-suggest");
+  await expect(suggest).toContainText("正解に合わせた参考値: 予兆閾値");
+  const promised = (await suggest.textContent())?.match(/F1 (\d\.\d\d)/)?.[1];
+  await suggest.locator('button:has-text("この値にする")').click();
+  await expect(suggest.locator("button")).toHaveText("適用中");
+  await expect(app.locator(".thr-eval")).toContainText(`F1 ${promised}`);
+  await app.locator('button:has-text("自動値に戻す")').click();
+  await expect(suggest.locator("button")).toHaveText("この値にする");
+});
+
 test("a project saves the work and opens it again", async ({ app, backend }) => {
   // Manual training range, a ground truth and one result.
   await app.locator(".train-card input[type=number]").first().fill("3");
@@ -133,6 +155,47 @@ test("a project saves the work and opens it again", async ({ app, backend }) => 
   await expect(app.locator(".truth-card input[type=checkbox]")).toBeChecked();
   await expect(app.locator(".threshold-card")).not.toHaveClass(/disabled/);
   await expect(app.locator(".thr-eval")).toContainText("評価:");
+});
+
+test("unsaved work is kept unless the user chooses otherwise", async ({ app, backend }) => {
+  const select = app.locator(".sample-select");
+  const other = await sampleValue(app, "プレス機-荷重.csv");
+  // Nothing done yet: another sample opens without asking.
+  await select.selectOption(other);
+  await expect(select).toHaveValue(other);
+  await expect(app.locator(".busy")).toBeHidden();
+  expect(backend.messages).toHaveLength(0);
+
+  await app.locator(".method-picker button").click();
+  await expect(app.locator(".method-select option:checked")).toHaveText(/✓$/);
+  await expect.poll(() => backend.unsaved).toBe(true);
+
+  // Cancel: the dialog is shown, and the sample and its result stay.
+  backend.nextMessage = "キャンセル";
+  await select.selectOption(await sampleValue(app, "CNCフライス盤-振動.csv"));
+  await expect.poll(() => backend.messages.length).toBe(1);
+  expect(backend.messages[0]).toContain("保存されていません");
+  await expect(select).toHaveValue(other);
+  await expect(app.locator(".method-select option:checked")).toHaveText(/✓$/);
+
+  // Save: the project is written first, then the other sample opens and nothing is unsaved.
+  backend.nextMessage = "保存…";
+  backend.nextSave = join(backend.outDir, "kept.kizuki");
+  await select.selectOption(await sampleValue(app, "CNCフライス盤-振動.csv"));
+  await expect(select).toHaveValue(/CNCフライス盤-振動\.csv$/);
+  expect(existsSync(backend.nextSave)).toBe(true);
+  await expect.poll(() => backend.unsaved).toBe(false);
+
+  // Close the window with a change: "Don't Save" lets the close through.
+  await app.locator(".method-picker button").click();
+  await expect.poll(() => backend.unsaved).toBe(true);
+  backend.nextMessage = "キャンセル";
+  await backend.requestLeave(app, "close");
+  await expect.poll(() => backend.messages.length).toBe(3);
+  expect(backend.left).toEqual([]);
+  backend.nextMessage = "保存しない";
+  await backend.requestLeave(app, "quit");
+  await expect.poll(() => backend.left).toEqual(["quit"]);
 });
 
 test("a broken project file is reported, not loaded", async ({ app, backend }) => {

@@ -46,8 +46,8 @@ jobs:
         run: npm audit --audit-level=high
       - name: Type check
         run: npm run typecheck
-      - name: Run vitest
-        run: npm test
+      - name: Run vitest with coverage
+        run: npm run test:coverage
       - name: Build frontend
         run: npm run build
 

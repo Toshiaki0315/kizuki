@@ -128,3 +128,71 @@ def test_train_start_index_keeps_at_least_ten_training_points():
     assert train_start_index(1000, 0.2, 500) == 200
     assert train_start_index(1000, 0.495, 500) == 490
     assert train_start_index(1000, -0.5, 500) == 0
+
+
+@pytest.mark.parametrize("n_features", [1, 3])
+def test_autoencoder_scores_each_point_by_its_own_reconstruction_error(n_features: int):
+    """With one feature, MLPRegressor predicts a 1-D array: (n, 1) - (n,) must not broadcast to (n, n)."""
+    rng = np.random.default_rng(3)
+    X = rng.normal(0, 1, (400, n_features))
+    X[300:] += 5
+    detector = discover_methods()["mlp_autoencoder"]().fit(X[:200])
+    scores = detector.score(X)
+    assert scores.shape == (400,)
+    one_by_one = np.array([detector.score(X[i : i + 1])[0] for i in range(0, 400, 40)])
+    np.testing.assert_allclose(scores[::40], one_by_one, rtol=1e-9)
+    assert scores[300:].mean() > 2 * scores[:200].mean()
+
+
+#: Methods that score a point from the points around it (time-series and frequency methods).
+SEQUENTIAL = {"cusum", "ewma_residual", "spectral_residual"}
+
+
+@pytest.mark.parametrize("method_id", sorted(set(discover_methods()) - SEQUENTIAL))
+def test_point_methods_score_each_point_on_its_own(method_id: str):
+    """Scoring all points at once gives each the same score as scoring it alone (no cross-talk)."""
+    rng = np.random.default_rng(3)
+    X = rng.normal(0, 1, (400, 1))
+    X[300:] += 5
+    detector = discover_methods()[method_id]().fit(X[:200])
+    scores = detector.score(X)
+    assert scores.shape == (400,)
+    one_by_one = np.array([detector.score(X[i : i + 1])[0] for i in range(0, 400, 40)])
+    np.testing.assert_allclose(scores[::40], one_by_one, rtol=1e-6)
+
+
+def test_sequential_methods_are_the_time_series_and_frequency_ones():
+    categories = {mid: cls.METADATA.category for mid, cls in discover_methods().items()}
+    assert {mid for mid, c in categories.items() if c in ("timeseries", "frequency")} == SEQUENTIAL
+
+
+def test_thin_rows_keeps_evenly_spaced_rows_from_first_to_last():
+    from methods.base import thin_rows
+
+    X = np.arange(100, dtype=float).reshape(-1, 1)
+    thinned = thin_rows(X, 5)
+    assert thinned[:, 0].tolist() == [0, 25, 50, 74, 99]
+    assert thin_rows(X, 100) is X
+    assert thin_rows(X, 1000) is X
+
+
+@pytest.mark.parametrize("method_id", ["kde", "one_class_svm"])
+def test_heavy_methods_train_on_at_most_max_train_points(method_id: str):
+    """KDE and One-Class SVM grow with the square of the training size: thin it evenly."""
+    rng = np.random.default_rng(5)
+    X = rng.normal(0, 1, (3000, 1))
+    cls = discover_methods()[method_id]
+    assert cls.METADATA.default_params["max_train_points"] == 5000
+    small = cls({"max_train_points": 500}).fit(X)
+    assert small.n_train_ == 500
+    full = cls().fit(X)
+    assert full.n_train_ == 3000
+
+
+def test_kde_scores_repeated_values_once_with_the_same_result():
+    """Sensor values are rounded, so many repeat: score each distinct row once, exactly."""
+    rng = np.random.default_rng(6)
+    X = np.round(rng.normal(0, 1, (2000, 2)), 1)
+    detector = discover_methods()["kde"]().fit(X[:500])
+    direct = -detector.model_.score_samples(detector.scaler_.transform(X))
+    np.testing.assert_allclose(detector.score(X), direct, rtol=1e-12)

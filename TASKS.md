@@ -40,6 +40,12 @@
 - [x] 全手法実行の進捗表示と中止 (TDD): `compare.py --stream` が手法ごとに JSON 行を出力し、Rust (`src-tauri/src/stream.rs`) がイベントで画面へ送る。中止はプロセスグループごと停止
 - [x] プロジェクトの保存と読み込み (`.kizuki`、⌘S / ⇧⌘O): 学習範囲・閾値・パラメータ・正解・実行結果を保存。CSV の形が変わっていれば結果は読み込まない (`src/lib/project.ts`)
 - [x] 画面操作の自動テスト (Playwright, `e2e/`, `make test-e2e`, CI): 本物の Python エンジンで主な操作の流れを確認
+- [x] `make dmg` を `diskutil image` に移行 (`hdiutil` の非推奨警告への対応。`diskutil image` がない macOS では `hdiutil` を使う)
+- [x] TypeScript のカバレッジ測定 (`@vitest/coverage-v8`、`make test-ts` / CI で90%未満なら失敗)。グラフ部品 (`src/ui/charts.ts`) のテストを追加
+- [x] 正解ラベル付きサンプル3種 (`(正解付き)`) と生成スクリプト `scripts/make_labeled_samples.py` (乱数の種を固定)
+- [x] 正解に合わせた参考閾値 (F1 最大) を閾値パネルに表示し、ワンクリックで適用。過学習の注意を併記
+- [x] 保存していない変更の確認: 別のCSV・サンプル・プロジェクトを開く前、ウインドウを閉じる前、終了 (⌘Q) の前に「保存…/保存しない/キャンセル」を確認 (`src/lib/unsaved.ts`, `src-tauri/src/leave.rs`)
+- [x] 大きなデータでの動作確認: 1特徴量の MLP オートエンコーダのスコアが n×n に広がる不具合を修正。KDE と One-Class SVM は学習点を5,000点まで間引き (`max_train_points`)、KDE は同じ値をまとめて計算。プロジェクトはラベルを保存せず読み込み時に再計算 (形式バージョン2)
 
 ## Phase 3: DB 接続対応
 - [ ] DB接続設定 UI (macOS Keychain 連携)

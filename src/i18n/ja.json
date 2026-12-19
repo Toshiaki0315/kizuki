@@ -173,5 +173,16 @@
   "projectCsvMissing": "プロジェクトのCSVが見つかりません: {path}",
   "projectInvalid": "プロジェクトファイルを開けません ({reason})。",
   "projectDataChanged": "CSVの行数または列が保存時と違うため、実行結果と閾値の調整は読み込みませんでした。",
-  "loadingProject": "プロジェクトを読み込み中…"
+  "loadingProject": "プロジェクトを読み込み中…",
+  "suggestThreshold": "正解に合わせた参考値: {name} {value} (F1 {f1})",
+  "suggestWarning": "予兆閾値",
+  "suggestAnomaly": "異常閾値",
+  "suggestApply": "この値にする",
+  "suggestApplied": "適用中",
+  "suggestOverfit": "この正解に合わせた値なので、別のデータでは外れることがあります (過学習)。",
+  "unsavedTitle": "保存していない変更があります",
+  "unsavedMessage": "学習範囲・閾値・実行結果などの変更が、プロジェクトに保存されていません。保存しますか？",
+  "unsavedSave": "保存…",
+  "unsavedDiscard": "保存しない",
+  "unsavedCancel": "キャンセル"
 }

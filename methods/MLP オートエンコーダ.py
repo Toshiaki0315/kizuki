@@ -35,11 +35,12 @@ class MlpAutoencoderDetector(AnomalyDetectorBase):
             max_iter=int(self.params["max_iter"]),
             random_state=int(self.params["random_state"]),
             early_stopping=True,
-        ).fit(Xs, Xs)
+        ).fit(Xs, Xs.ravel() if Xs.shape[1] == 1 else Xs)
         return self
 
     def score(self, X: np.ndarray) -> np.ndarray:
         Xs = self.scaler_.transform(X)
-        recon = self.model_.predict(Xs)
+        # With one feature the prediction is 1-D: keep it per row, or (n, 1) - (n,) becomes (n, n).
+        recon = self.model_.predict(Xs).reshape(Xs.shape)
         return np.mean((Xs - recon) ** 2, axis=1)
 

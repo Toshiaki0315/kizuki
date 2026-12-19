@@ -37,7 +37,7 @@ describe("project files", () => {
     const text = JSON.stringify(buildProject(input));
     const p = parseProject(text);
     expect(p.format).toBe("kizuki-project");
-    expect(p.version).toBe(1);
+    expect(p.version).toBe(2);
     expect(p.saved_at).toBe("2026-12-19T10:00:00.000Z");
     expect(p.data).toEqual({ path: "/data/press.csv", file_name: "press.csv", n_samples: 5, feature_columns: ["value"] });
     expect(p.train).toEqual({ start: 5, end: 30, mode: "manual" });
@@ -52,6 +52,20 @@ describe("project files", () => {
 
   it("does not store the sensor values themselves (the CSV is read again)", () => {
     expect(JSON.stringify(buildProject(input))).not.toContain('"values"');
+  });
+
+  it("leaves out the per-point labels, which the scores and thresholds give back exactly", () => {
+    // Labels are about half of a large project (1M points x 20 methods would not fit otherwise).
+    const text = JSON.stringify(buildProject(input));
+    expect(text).not.toContain('"labels"');
+    const r = parseProject(text).results.zscore;
+    expect(r.status === "ok" ? r.labels : null).toEqual(ok("zscore").labels);
+  });
+
+  it("still opens version 1 files, which kept the labels", () => {
+    const v1 = { ...buildProject(input), version: 1, results: { zscore: { ...ok("zscore"), labels: ["anomaly", "normal", "normal", "normal", "normal"] } } };
+    const r = parseProject(JSON.stringify(v1)).results.zscore;
+    expect(r.status === "ok" ? r.labels : null).toEqual(["anomaly", "normal", "normal", "normal", "normal"]);
   });
 
   it.each([

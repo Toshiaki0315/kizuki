@@ -6,10 +6,13 @@ import {
   isStale,
   pickDefaultSample,
   scoreResult,
+  suggestThreshold,
   type EvaluationSetting,
+  type SuggestedThreshold,
   type ThresholdOverrides,
 } from "./lib/derive";
 import { formatDelay, truthSegments, type DetectLevel } from "./lib/evaluation";
+import { hasUnsavedWork, leaveChoice, markWork, type WorkMark } from "./lib/unsaved";
 import { applyEvent, startProgress, type Progress } from "./lib/progress";
 import { buildProject, candidatePaths, defaultProjectName, matchesSeries, parseProject, type TrainMode } from "./lib/project";
 import { groupMethods } from "./lib/groups";
@@ -151,7 +154,50 @@ async function loadCsv(path: string): Promise<void> {
   await withBusy(t(store.get().locale, "loadingData"), async () => {
     const series = await api.loadSeries(path);
     store.set({ csvPath: path, series, results: {}, overrides: {}, view: null, truthOnset: null, ...suggestedTrain(series) });
+    markSaved();
   });
+}
+
+// --- unsaved work -------------------------------------------------------------
+
+/** The work as it was last loaded, saved or opened; anything different is unsaved. */
+let savedWork: WorkMark | null = null;
+/** What Rust was last told, so that closing the window or quitting asks first (leave.rs). */
+let reportedUnsaved = false;
+
+function markSaved(): void {
+  savedWork = markWork(store.get());
+  syncUnsaved(store.get());
+}
+
+function syncUnsaved(s: AppState): void {
+  const unsaved = hasUnsavedWork(savedWork, s);
+  if (unsaved === reportedUnsaved) return;
+  reportedUnsaved = unsaved;
+  void api.setUnsaved(unsaved).catch(() => undefined);
+}
+
+/**
+ * Before the work is replaced (another CSV or project) or the app closes: if it is unsaved, ask
+ * whether to save it first. True to go on; false when the user cancelled (or the save did not happen).
+ */
+async function confirmLeave(): Promise<boolean> {
+  const s = store.get();
+  if (!hasUnsavedWork(savedWork, s)) return true;
+  const L = s.locale;
+  const labels = { save: t(L, "unsavedSave"), discard: t(L, "unsavedDiscard"), cancel: t(L, "unsavedCancel") };
+  const answer = await api.askUnsaved(t(L, "unsavedMessage"), t(L, "unsavedTitle"), labels).catch(() => "Cancel");
+  const choice = leaveChoice(answer, labels);
+  if (choice === "save") return saveProject();
+  return choice === "discard";
+}
+
+async function chooseSample(path: string): Promise<void> {
+  if (await confirmLeave()) {
+    await loadCsv(path);
+    return;
+  }
+  ui.sampleSelect.value = store.get().csvPath ?? "";
 }
 
 function suggestedTrain(series: Series | null): Pick<AppState, "train" | "trainMode"> {
@@ -172,7 +218,7 @@ async function openCsv(): Promise<void> {
     store.set({ error: String(e) });
     return null;
   });
-  if (path) await loadCsv(path);
+  if (path && (await confirmLeave())) await loadCsv(path);
 }
 
 function chooseSource(source: DataSource): void {
@@ -324,13 +370,14 @@ async function exportReport(kind: ReportKind): Promise<void> {
   }
 }
 
-async function saveProject(): Promise<void> {
+/** Save the work as a project; true once it is written. */
+async function saveProject(): Promise<boolean> {
   const s = store.get();
-  if (!s.csvPath || !s.series || s.busy) return;
+  if (!s.csvPath || !s.series || s.busy) return false;
   const L = s.locale;
   try {
     const path = await api.pickProjectSavePath(defaultProjectName(s.csvPath), t(L, "projectFilter"));
-    if (!path) return;
+    if (!path) return false;
     const project = buildProject({
       csvPath: s.csvPath,
       series: s.series,
@@ -345,9 +392,13 @@ async function saveProject(): Promise<void> {
       savedAt: new Date(),
     });
     await api.saveProject(path, JSON.stringify(project));
+    // What was written is what was read at the start: later edits stay unsaved.
+    savedWork = markWork(s);
     store.set({ info: t(L, "saved", { path }), error: null });
+    return true;
   } catch (e) {
     store.set({ error: String(e) });
+    return false;
   }
 }
 
@@ -359,7 +410,7 @@ async function openProject(): Promise<void> {
     store.set({ error: String(e) });
     return null;
   });
-  if (!path) return;
+  if (!path || !(await confirmLeave())) return;
   await withBusy(t(L, "loadingProject"), async () => {
     const text = await api.readProject(path);
     let project;
@@ -396,6 +447,7 @@ async function openProject(): Promise<void> {
       active: known(project.active) ? project.active : store.get().active,
       info: fits ? t(L, "projectOpened", { name: fileName(path) }) : t(L, "projectDataChanged"),
     });
+    markSaved();
   });
 }
 
@@ -452,7 +504,7 @@ const ui = {
 };
 
 function buildLayout(): void {
-  ui.sampleSelect.addEventListener("change", () => void loadCsv(ui.sampleSelect.value));
+  ui.sampleSelect.addEventListener("change", () => void chooseSample(ui.sampleSelect.value));
   ui.settingsBtn.addEventListener("click", () => store.set({ settingsOpen: true }));
   const value = (ev: Event) => Number((ev.target as HTMLInputElement).value);
   const onStart = (ev: Event) => setTrain({ start: value(ev) });
@@ -843,7 +895,27 @@ function renderThresholdPanel(s: AppState, r: MethodResultOk | null): void {
     ui.thresholdHost.append(thresholdPanel.root);
   }
   if (!r || !thresholdPanel) return;
-  thresholdPanel.update(effectiveThresholds(r, s.overrides), evaluateResult(r, s.overrides).counts, evaluationText(s, r));
+  const setting = evaluationSetting(s);
+  thresholdPanel.update(
+    effectiveThresholds(r, s.overrides),
+    evaluateResult(r, s.overrides).counts,
+    evaluationText(s, r),
+    setting && cachedSuggestion(r, setting),
+  );
+}
+
+/**
+ * The best-fit threshold does not depend on the thresholds shown, only on the scores, the ground
+ * truth and what counts as a detection: keep it while those stay the same (it sorts every score).
+ */
+let suggestionMemo: { key: unknown[]; value: SuggestedThreshold | null } | null = null;
+function cachedSuggestion(r: MethodResultOk, setting: EvaluationSetting): SuggestedThreshold | null {
+  const { truth, level } = setting;
+  const key = [r, level, truth.kind, truth.kind === "onset" ? truth.index : truth.labels];
+  if (!suggestionMemo || key.some((k, i) => k !== suggestionMemo?.key[i])) {
+    suggestionMemo = { key, value: suggestThreshold(r, setting) };
+  }
+  return suggestionMemo.value;
 }
 
 /** One line on how the shown method does against the ground truth; null without one. */
@@ -943,7 +1015,13 @@ async function boot(): Promise<void> {
 export async function startApp(): Promise<void> {
   buildLayout();
   void api.onMenu(onMenu).catch(() => undefined);
+  void api
+    .onLeaveRequested(async (request) => {
+      if (await confirmLeave()) await api.leave(request);
+    })
+    .catch(() => undefined);
   store.subscribe(render);
+  store.subscribe(syncUnsaved);
   render(store.get());
   await boot();
 }

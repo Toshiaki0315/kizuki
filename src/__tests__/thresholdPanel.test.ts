@@ -38,7 +38,7 @@ describe("buildThresholdPanel", () => {
 
     const param = panel.root.querySelector<HTMLInputElement>("input[name=eps]") as HTMLInputElement;
     expect(param.value).toBe("0.25");
-    const [update, reset] = buttons(panel.root);
+    const [update, reset] = buttons(panel.root).filter((b) => !b.closest(".thr-suggest"));
     update.click();
     expect(h.onUpdateParams).toHaveBeenCalledWith([param]);
     reset.click();
@@ -54,5 +54,35 @@ describe("buildThresholdPanel", () => {
     panel.update({ warning_threshold: 2, anomaly_threshold: 3 }, { warning: 1, anomaly: 2 }, "評価: 検知遅れ +0点");
     expect(line.classList.contains("hidden")).toBe(false);
     expect(line.textContent).toBe("評価: 検知遅れ +0点");
+  });
+
+  it("offers the threshold that fits the ground truth best, with a warning about overfitting", () => {
+    const h = handlers();
+    const panel = buildThresholdPanel({ result: ok("zscore"), methodName: "Zスコア法", locale: "ja" }, h);
+    const box = panel.root.querySelector(".thr-suggest") as HTMLElement;
+    const thr = { warning_threshold: 2, anomaly_threshold: 3 };
+    panel.update(thr, { warning: 1, anomaly: 2 }, "評価", null);
+    expect(box.classList.contains("hidden")).toBe(true);
+
+    panel.update(thr, { warning: 1, anomaly: 2 }, "評価", { which: "warning_threshold", value: 1.25, f1: 0.912 });
+    expect(box.classList.contains("hidden")).toBe(false);
+    expect(box.textContent).toContain("予兆閾値 1.250 (F1 0.91)");
+    expect(box.textContent).toContain("過学習");
+    const apply = box.querySelector("button") as HTMLButtonElement;
+    apply.click();
+    expect(h.onThreshold).toHaveBeenCalledWith("warning_threshold", 1.25);
+
+    // Once applied, the button says so instead of offering it again.
+    panel.update({ ...thr, warning_threshold: 1.25 }, { warning: 1, anomaly: 2 }, "評価", { which: "warning_threshold", value: 1.25, f1: 0.912 });
+    expect(apply.disabled).toBe(true);
+    expect(apply.textContent).toBe("適用中");
+  });
+
+  it("names the anomaly threshold in English when anomalies alone count", () => {
+    const panel = buildThresholdPanel({ result: ok("zscore"), methodName: "Z-Score", locale: "en" }, handlers());
+    panel.update({ warning_threshold: 2, anomaly_threshold: 3 }, { warning: 1, anomaly: 2 }, "x", { which: "anomaly_threshold", value: 3.5, f1: 1 });
+    const box = panel.root.querySelector(".thr-suggest") as HTMLElement;
+    expect(box.textContent).toContain("Anomaly threshold 3.500 (F1 1.00)");
+    expect((box.querySelector("button") as HTMLButtonElement).textContent).toBe("Use this value");
   });
 });

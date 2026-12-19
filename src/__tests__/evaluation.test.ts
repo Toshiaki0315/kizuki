@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  bestF1Threshold,
   durationMs,
   formatDelay,
   scoreDetection,
@@ -112,5 +113,56 @@ describe("delays as time", () => {
     expect(formatDelay(3, 0, ts, "en")).toBe("+3 pts (2h 1m)");
     expect(formatDelay(5, 0, null, "en")).toBe("+5 pts");
     expect(formatDelay(0, 1, ts, "ja")).toBe("+0点 (0秒)");
+  });
+});
+
+describe("bestF1Threshold", () => {
+  const onset = (index: number): GroundTruth => ({ kind: "onset", index });
+
+  it("finds the threshold that separates the anomalous points best, between two scores", () => {
+    // Points 4.. are anomalous; 0.9 at point 3 is a normal spike, 0.8 at point 5 a weak anomaly.
+    const scores = [0.1, 0.2, 0.3, 0.9, 1.0, 0.8, 1.2, 1.1];
+    const best = bestF1Threshold(scores, onset(4), noTrain)!;
+    // Flag >= 0.8: 4 of 4 anomalies and 1 false alarm (F1 8/9); >= 1.0: 3 of 4 and none (F1 6/7).
+    expect(best.f1).toBeCloseTo(8 / 9);
+    expect(best.threshold).toBeCloseTo(0.55); // halfway between 0.8 and the next lower score, 0.3
+    expect(best.precision).toBeCloseTo(0.8);
+    expect(best.recall).toBe(1);
+  });
+
+  it("agrees with scoreDetection when the threshold is applied", () => {
+    const scores = [0.1, 0.5, 0.2, 0.7, 0.4, 0.9, 0.6, 0.3];
+    const gt: GroundTruth = { kind: "labels", labels: [0, 1, 0, 1, 0, 1, 1, 0] };
+    const best = bestF1Threshold(scores, gt, noTrain)!;
+    const labels = scores.map((s): Label => (s >= best.threshold ? "warning" : "normal"));
+    expect(scoreDetection(labels, gt, noTrain, "warning").f1).toBeCloseTo(best.f1);
+  });
+
+  it("prefers the higher threshold (fewer false alarms) when two give the same F1", () => {
+    // >= 0.5 flags both anomalies and both normal points; >= 1 flags one anomaly only: both F1 2/3.
+    const best = bestF1Threshold([0.5, 0.5, 1, 0.5], { kind: "labels", labels: [0, 0, 1, 1] }, noTrain)!;
+    expect(best.threshold).toBeCloseTo(0.75);
+    expect(best.f1).toBeCloseTo(2 / 3);
+  });
+
+  it("leaves out the training range and points without a score, but counts missed anomalies", () => {
+    // The training range holds the highest normal score; the null anomaly can never be found.
+    const scores = [5, 0.1, 0.2, 1, null, 1];
+    const best = bestF1Threshold(scores, onset(3), { start: 0, end: 1 })!;
+    expect(best.threshold).toBeCloseTo(0.6);
+    expect(best.recall).toBeCloseTo(2 / 3);
+    expect(best.precision).toBe(1);
+  });
+
+  it("uses the lowest score itself when every point has to be flagged", () => {
+    const best = bestF1Threshold([2, 3], onset(0), noTrain)!;
+    expect(best.threshold).toBe(2);
+    expect(best.f1).toBe(1);
+  });
+
+  it("has nothing to suggest without anomalies or scores to separate them", () => {
+    expect(bestF1Threshold([1, 2, 3], onset(3), noTrain)).toBeNull();
+    expect(bestF1Threshold([null, null], onset(1), noTrain)).toBeNull();
+    expect(bestF1Threshold([1, 2, 3, 4], onset(2), { start: 0, end: 4 })).toBeNull();
   });
 });

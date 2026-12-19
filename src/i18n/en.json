@@ -173,5 +173,16 @@
   "projectCsvMissing": "The project's CSV was not found: {path}",
   "projectInvalid": "Cannot open the project file ({reason}).",
   "projectDataChanged": "The CSV's rows or columns differ from when the project was saved, so its results and threshold adjustments were not loaded.",
-  "loadingProject": "Loading project…"
+  "loadingProject": "Loading project…",
+  "suggestThreshold": "Best fit to the ground truth: {name} {value} (F1 {f1})",
+  "suggestWarning": "Warning threshold",
+  "suggestAnomaly": "Anomaly threshold",
+  "suggestApply": "Use this value",
+  "suggestApplied": "Applied",
+  "suggestOverfit": "It is fitted to this ground truth, so it may not hold on other data (overfitting).",
+  "unsavedTitle": "Unsaved changes",
+  "unsavedMessage": "Your changes (training range, thresholds, results and so on) are not saved in a project. Save them?",
+  "unsavedSave": "Save…",
+  "unsavedDiscard": "Don't Save",
+  "unsavedCancel": "Cancel"
 }

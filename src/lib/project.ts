@@ -1,10 +1,15 @@
 import type { ThresholdOverrides } from "./derive";
 import type { DetectLevel } from "./evaluation";
+import { evaluate } from "./thresholds";
 import type { TrainPercents } from "./train";
-import type { MethodResult, SampleFile, Series } from "../types";
+import type { MethodResult, MethodResultOk, SampleFile, Series } from "../types";
 
 export const PROJECT_FORMAT = "kizuki-project";
-export const PROJECT_VERSION = 1;
+/**
+ * 2: results are saved without their per-point labels (worked out again from the scores and
+ * the applied thresholds), which halves large projects. Version 1 files still open.
+ */
+export const PROJECT_VERSION = 2;
 export const PROJECT_EXTENSION = "kizuki";
 
 export type TrainMode = "auto" | "default" | "manual";
@@ -21,6 +26,7 @@ export interface ProjectFile {
   active: string | null;
   params: Record<string, Record<string, unknown>>;
   overrides: ThresholdOverrides;
+  /** Saved without `labels`; `parseProject` restores them. */
   results: Record<string, MethodResult>;
 }
 
@@ -40,6 +46,20 @@ export interface ProjectInput {
 
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
+/** A result as saved: the labels follow from the scores and thresholds, so they are left out. */
+function withoutLabels(r: MethodResult): MethodResult {
+  if (r.status !== "ok") return r;
+  const { labels: _labels, ...rest } = r;
+  return rest as MethodResult;
+}
+
+/** Labels from the scores with the thresholds the engine applied (the same rule as the engine). */
+function withLabels(r: MethodResult): MethodResult {
+  if (r.status !== "ok" || Array.isArray(r.labels)) return r;
+  const { warning_threshold: w, anomaly_threshold: a } = r.applied_thresholds;
+  return { ...(r as MethodResultOk), labels: evaluate(r.scores, w, a).labels };
+}
+
 export function buildProject(p: ProjectInput): ProjectFile {
   return {
     format: PROJECT_FORMAT,
@@ -57,7 +77,7 @@ export function buildProject(p: ProjectInput): ProjectFile {
     active: p.active,
     params: p.params,
     overrides: p.overrides,
-    results: p.results,
+    results: Object.fromEntries(Object.entries(p.results).map(([id, r]) => [id, withoutLabels(r)])),
   };
 }
 
@@ -119,7 +139,9 @@ export function parseProject(text: string): ProjectFile {
     active: typeof raw.active === "string" ? raw.active : null,
     params: objectsOf(raw.params, () => true),
     overrides: objectsOf(raw.overrides, (_k, v) => isThresholds(v)),
-    results: objectsOf(raw.results, isResult),
+    results: Object.fromEntries(
+      Object.entries(objectsOf<MethodResult>(raw.results, isResult)).map(([id, r]) => [id, withLabels(r)]),
+    ),
   };
 }
 

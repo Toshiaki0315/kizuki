@@ -14,12 +14,12 @@ Kizuki is a local-first desktop tool for factory predictive maintenance PoCs and
     - 範囲の長さは10〜50%。変化が見つからなければ既定の30%。推定の根拠を画面に表示
   - スライダー/数値で開始・終了を手動変更でき、「自動推定に戻す」でいつでも推定値に戻せる
   - 予兆閾値 (Warning) / 異常閾値 (Anomaly) を学習スコア分布から自動算出後に手動変更して影響を即時確認
-- **正解と比べた評価 (任意)**: 異常の開始位置を指定するか、CSV に正解ラベル列 (`label` など) を入れると、各手法の検知遅れ・誤検知・見逃し・F1 を比較表に表示
+- **正解と比べた評価 (任意)**: 異常の開始位置を指定するか、CSV に正解ラベル列 (`label` など) を入れると、各手法の検知遅れ・誤検知・見逃し・F1 を比較表に表示。正解に最もよく合う閾値も参考値として示す
 - **全手法の一括実行**: 進み具合を表示し、途中で中止できる。結果は終わった手法から順に表に出る
-- **プロジェクトの保存 (`.kizuki`)**: 学習範囲・閾値・パラメータ・正解・実行結果を保存し、あとで開いて続きから作業できる
-- **30種類のサンプルデータ** (`samples/`): `機器名-取得データ種別.csv` 形式、各10,000点（先頭30%=正常、後半=劣化・異常パターン）
+- **プロジェクトの保存 (`.kizuki`)**: 学習範囲・閾値・パラメータ・正解・実行結果を保存し、あとで開いて続きから作業できる。保存していない変更があるときは、別のデータを開く前や終了する前に確認する
+- **33種類のサンプルデータ** (`samples/`): `機器名-取得データ種別.csv` 形式、各10,000点（前半=正常、後半=劣化・異常パターン）。うち3種類は異常の位置が分かっている正解ラベル付き (`(正解付き)`)
 - **段階的データ接続ロードマップ**: CSV一括読み込み → DB接続 (PostgreSQL / TimescaleDB / SQLite / MySQL) → リアルタイム取得
-- **TDD & 高カバレッジ**: pytest / Vitest / cargo test、画面操作は Playwright で自動テスト
+- **TDD & 高カバレッジ**: pytest / Vitest / cargo test (Python・TypeScript とも90%以上)、画面操作は Playwright で自動テスト
 
 ## ダウンロードとインストール / Download & Install
 ビルド済みのアプリは [GitHub Releases](https://github.com/Toshiaki0315/kizuki/releases/latest) からダウンロードできます。開発環境は不要です。
@@ -53,7 +53,7 @@ Kizuki is a local-first desktop tool for factory predictive maintenance PoCs and
 
 ### 基本の流れ
 1. **データを読み込む**
-   - 起動するとサンプル `CNCフライス盤-振動.csv` が読み込まれます。上部のプルダウンで他のサンプル (30種類) に切り替えられます。
+   - 起動するとサンプル `CNCフライス盤-振動.csv` が読み込まれます。上部のプルダウンで他のサンプル (33種類) に切り替えられます。名前に「(正解付き)」が付いた3つは正解ラベル列を持つので、すぐに評価を試せます (急な変化・断続的な異常・ゆっくりした劣化)。
    - 自分のデータは、データ取得方法を「CSV一括読み込み」にして「CSVを開く…」(またはメニューの「ファイル」→「CSVを開く…」、⌘O) で読み込みます。
    - CSV の形式: 1行目は列名です。`timestamp` / `time` / `date` / `datetime` / `index` という名前の列は時刻として扱い、それ以外の数値列をすべて特徴量 (センサー値) として使います。欠損値 (空欄) があると読み込めません。
      ```csv
@@ -87,6 +87,7 @@ Kizuki is a local-first desktop tool for factory predictive maintenance PoCs and
      - **F1**: 点ごとの適合率と検知率 (再現率) の調和平均。1 に近いほど良い
    - 「検知とみなす判定」で、予兆以上を検知とするか、異常だけを検知とするかを選べます。
    - 閾値を動かすと評価もすぐに変わります。表示中の手法の評価は閾値パネルにも出ます。
+   - 閾値パネルには「正解に合わせた参考値」も出ます。F1 が最も高くなる閾値 (「検知とみなす判定」が予兆以上なら予兆閾値、異常だけなら異常閾値) で、「この値にする」で適用できます。ただし、この正解に合わせた値なので、別のデータでは外れることがあります (過学習)。自動閾値との違いを比べる教材として使ってください。
 6. **全手法を比較する** (手法比較マトリクスタブ)
    - 「▶ すべての手法を実行」で20手法を順に実行し、予兆・異常の件数、学習・推論時間、自動閾値、スコア推移などを1つの表で比べられます。
    - 実行を始めると、それまでの各手法の結果 (波形・スコア分析で実行したものも含む) はいったん消え、実行中は進み具合 (何手法が終わったか、実行中の手法) が表示されて、終わった手法から表に出ます。「中止」で途中でやめられ、それまでに終わった手法の結果は残ります。
@@ -105,6 +106,7 @@ Kizuki is a local-first desktop tool for factory predictive maintenance PoCs and
    - 「プロジェクトを開く…」(⇧⌘O) で、保存したときの状態に戻ります。CSV は保存時の場所から読み直します (サンプルはアプリを移動しても同じ名前で見つけます)。CSV が見つからないときは、その場所を示すエラーを表示します。
    - CSV の行数や列が保存時と違うときは、実行結果と閾値の調整は読み込まず、そのことを表示します。
    - グラフの拡大位置や表示中のタブは保存しません。
+   - 保存していない変更 (学習範囲・閾値・パラメータ・正解・実行結果) があるときに、別のCSVやサンプル・プロジェクトを開こうとしたり、ウインドウを閉じたり終了 (⌘Q) したりすると、「保存…」「保存しない」「キャンセル」を選ぶ確認が出ます。
 
 ### グラフの操作
 - 「＋」「－」で拡大・縮小、「全体表示」で元に戻します。拡大中は「◀」「▶」か、グラフのドラッグで左右に移動できます。
@@ -113,15 +115,22 @@ Kizuki is a local-first desktop tool for factory predictive maintenance PoCs and
 ### 設定
 - 歯車ボタン (またはメニューの「Kizuki」→「設定…」、⌘,) で表示言語 (日本語 / English) を切り替えられます。選んだ言語は次回の起動時も使われます。
 
+### 大きなデータ
+- 数十万点の CSV でも使えます。Apple Silicon の Mac で測った目安です。
+  - 30万点: 読み込み約2秒、1手法の実行約2秒、20手法すべての実行約30秒。プロジェクトファイルは約50MB
+  - 100万点: Python エンジンだけで20手法すべてを約70秒で実行
+- 学習の重さが学習点数の2乗で増える「カーネル密度推定 (KDE)」と「One-Class SVM」は、正常学習範囲が5,000点を超えると等間隔に間引いて学習します。上限はハイパーパラメータ `max_train_points` で変えられます。
+- グラフは全点を描くので、点数が多いと拡大・移動に少し時間がかかります。
+
 **English:**
 Pick a sample or open your own CSV (time columns such as `timestamp` are skipped; every other numeric column is a feature).
 Check the normal training range, which is estimated automatically and can be changed by hand.
 In **Signal & Score Analysis**, choose a method and press **Run**. Higher scores mean more anomalous.
 Tune the warning and anomaly thresholds in the sidebar without retraining.
-Optionally set where the anomaly starts (or add a 0/1 `label` column to the CSV) to score each method's detection delay, false alarms, misses and F1.
+Optionally set where the anomaly starts (or add a 0/1 `label` column to the CSV, as the three “(正解付き)” samples do) to score each method's detection delay, false alarms, misses and F1; the threshold that fits the ground truth best is offered as a reference (beware of overfitting).
 In **Comparison Matrix**, run all 20 methods side by side, with progress and a **Cancel** button, and read about each one in **Method Guide**.
 Export an HTML report or CSVs from the sidebar or the File menu.
-Save your work as a `.kizuki` project (⌘S) and open it again later (⇧⌘O).
+Save your work as a `.kizuki` project (⌘S) and open it again later (⇧⌘O); unsaved work is never dropped without asking.
 Switch the language in Settings (gear button or ⌘,).
 
 ## 解析手法 / Detection Methods
@@ -193,8 +202,9 @@ kizuki/
 │   ├── requirements.txt      # 実行に必要なパッケージ (配布先でも使用)
 │   └── <手法名>.py            # 各手法スクリプト (例: Zスコア法.py)
 ├── scripts/setup_python.sh   # 利用者向け Python 環境セットアップ
+├── scripts/make_labeled_samples.py  # 正解ラベル付きサンプルの生成 (再現可能)
 ├── requirements-dev.txt      # 開発用 (実行用 + pytest)
-├── samples/                  # 30種類の工場機器ログCSV (各10,000点)
+├── samples/                  # 33種類の工場機器ログCSV (各10,000点、うち3種類は正解ラベル付き)
 ├── tests/                    # Python TDD テストスイート
 ├── e2e/                      # 画面操作の自動テスト (Playwright)
 ├── src/                      # TypeScript フロントエンド & i18n (ja/en)
@@ -221,11 +231,15 @@ make dev
 | `make app` | リリースビルドの `.app` を作成し、ad-hoc 署名を検証 | `src-tauri/target/release/bundle/macos/Kizuki.app` |
 | `make dmg` | `.app` を作成後、配布用ディスクイメージを APFS 形式で作成し、DMG からコピーした `.app` の署名まで検証 (`scripts/make_dmg.sh`) | `src-tauri/target/release/bundle/dmg/Kizuki_<version>_aarch64.dmg` |
 | `make setup` | Python と Node の依存をまとめて導入 | — |
-| `make test` | Python・TypeScript・Rust の単体テストをまとめて実行 | — |
+| `make test` | Python・TypeScript・Rust の単体テストをまとめて実行 (Python と TypeScript はカバレッジも測定。TypeScript は90%未満で失敗) | — |
 | `make test-e2e` | 画面操作の自動テスト (下記) | — |
 | `make clean-bundle` | ビルド済みバンドルを削除 | — |
 
-**画面操作の自動テスト (`make test-e2e`)**: Vite で起動した画面を Chrome で操作し、データ読み込み、手法の実行、閾値調整、拡大と移動、全手法の実行と中止、正解との評価、プロジェクトの保存と読み込み、レポート出力、言語切り替えを確かめます。Tauri の呼び出しは `e2e/backend.ts` が受け、本物の Python エンジン (`.venv`) を動かします (Rust 側は `cargo test` で確認)。インストール済みの Google Chrome を使います。ない場合は `npx playwright install chromium` で Playwright 用の Chromium を入れてください (CI ではこちらを使います)。
+**画面操作の自動テスト (`make test-e2e`)**: Vite で起動した画面を Chrome で操作し、データ読み込み、手法の実行、閾値調整、拡大と移動、全手法の実行と中止、正解との評価と参考閾値、プロジェクトの保存と読み込み、保存していない変更の確認、レポート出力、言語切り替えを確かめます。Tauri の呼び出しは `e2e/backend.ts` が受け、本物の Python エンジン (`.venv`) を動かします (Rust 側は `cargo test` で確認)。インストール済みの Google Chrome を使います。ない場合は `npx playwright install chromium` で Playwright 用の Chromium を入れてください (CI ではこちらを使います)。
+
+**TypeScript のカバレッジ**: 画面部品と計算 (`src/lib/`・`src/ui/`) が対象です。Tauri の呼び出しと画面のつなぎ込み (`src/app.ts`・`src/api.ts`・`src/main.ts`) は画面操作の自動テストで確かめるため、対象から外しています。
+
+**正解ラベル付きサンプルの作り直し**: `.venv/bin/python scripts/make_labeled_samples.py` で `samples/` に書き出します。乱数の種を固定しているので、何度実行しても同じ内容になります (`--check` で一致を確認)。
 
 GUI は Python エンジンを `python -m methods.<module>` で呼び出します。開発中 (`make dev`) はリポジトリ直下の `.venv/bin/python` を使うため、先に `make setup-py` を実行してください。場所を変える場合は環境変数 `KIZUKI_ROOT`（`methods/` と `samples/` がある場所）と `KIZUKI_PYTHON`（Python 実行ファイル）で指定できます。
 

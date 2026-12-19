@@ -12,10 +12,26 @@ APP="${1:?usage: make_dmg.sh APP_PATH OUTPUT_DMG}"
 OUT="${2:?usage: make_dmg.sh APP_PATH OUTPUT_DMG}"
 [[ -d "$APP" ]] || { echo "App not found: $APP" >&2; exit 1; }
 
+# macOS 26 and later deprecate `hdiutil create/attach/detach` in favour of
+# `diskutil image`; older systems only have hdiutil, so pick whichever exists.
+if diskutil image info --help >/dev/null 2>&1; then
+  # diskutil prints progress percentages on stderr: show them only if it fails.
+  create_image() {
+    diskutil image create from --format UDZO --volumeName Kizuki "$1" "$2" >/dev/null 2>"$WORK/create.log" ||
+      { cat "$WORK/create.log" >&2; return 1; }
+  }
+  attach_readonly() { diskutil image attach --readOnly --nobrowse --mountPoint "$2" "$1" >/dev/null; }
+  detach_image() { diskutil eject "$1" >/dev/null 2>&1; }
+else
+  create_image() { hdiutil create -volname Kizuki -srcfolder "$1" -fs APFS -format UDZO -ov "$2" >/dev/null; }
+  attach_readonly() { hdiutil attach -nobrowse -readonly -mountpoint "$2" "$1" >/dev/null; }
+  detach_image() { hdiutil detach "$1" -quiet 2>/dev/null; }
+fi
+
 WORK="$(mktemp -d)"
 MOUNT="$WORK/mnt"
 cleanup() {
-  [[ -d "$MOUNT" ]] && hdiutil detach "$MOUNT" -quiet 2>/dev/null || true
+  if mount | grep -q " on $MOUNT "; then detach_image "$MOUNT" || true; fi
   rm -rf "$WORK"
 }
 trap cleanup EXIT
@@ -26,12 +42,14 @@ ditto "$APP" "$WORK/stage/Kizuki.app"
 ln -s /Applications "$WORK/stage/Applications"
 
 mkdir -p "$(dirname "$OUT")"
-hdiutil create -volname Kizuki -srcfolder "$WORK/stage" -fs APFS -format UDZO -ov "$OUT" >/dev/null
+rm -f "$OUT"
+create_image "$WORK/stage" "$OUT"
 
 # Verify like a user installs it: mount read-only, copy the app out, check the signature.
-mkdir -p "$MOUNT" "$WORK/installed"
-hdiutil attach -nobrowse -readonly -mountpoint "$MOUNT" "$OUT" >/dev/null
+mkdir -p "$WORK/installed"
+attach_readonly "$OUT" "$MOUNT"
 ditto "$MOUNT/Kizuki.app" "$WORK/installed/Kizuki.app"
+detach_image "$MOUNT"
 codesign --verify --deep --strict "$WORK/installed/Kizuki.app"
 echo "Verified signature of the app copied from the DMG."
 echo "$OUT"

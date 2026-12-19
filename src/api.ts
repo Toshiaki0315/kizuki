@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { open, save } from "@tauri-apps/plugin-dialog";
+import { message, open, save } from "@tauri-apps/plugin-dialog";
 import type { StreamEvent } from "./lib/progress";
 import { isStreamEvent } from "./lib/progress";
 import { PROJECT_EXTENSION } from "./lib/project";
@@ -10,6 +10,9 @@ import type { ComparisonResult, MethodMetadata, PythonStatus, SampleFile, Series
 export type StreamSummary = Omit<ComparisonResult, "results"> | { cancelled: true };
 
 export type MenuGroup = "export" | "project";
+
+/** What the user asked for while work was unsaved (src-tauri/src/leave.rs). */
+export type LeaveRequest = "close" | "quit";
 
 /** Typed wrappers around the Rust commands in src-tauri/src/lib.rs. Rejections carry a readable message. */
 export const api = {
@@ -56,4 +59,15 @@ export const api = {
   /** File menu clicks; the payload is the item's action id (see src-tauri/src/menu.rs). */
   onMenu: (handler: (id: unknown) => void): Promise<UnlistenFn> => listen<unknown>("menu", (e) => handler(e.payload)),
   setMenuEnabled: (group: MenuGroup, enabled: boolean) => invoke<void>("set_menu_enabled", { group, enabled }),
+  /** Tell Rust whether closing the window or quitting should ask about unsaved work first. */
+  setUnsaved: (value: boolean) => invoke<void>("set_unsaved", { value }),
+  /** Close or quit was held back because of unsaved work: decide, then call `leave`. */
+  onLeaveRequested: (handler: (request: LeaveRequest) => void): Promise<UnlistenFn> =>
+    listen<unknown>("leave-requested", (e) => {
+      if (e.payload === "close" || e.payload === "quit") handler(e.payload);
+    }),
+  leave: (request: LeaveRequest) => invoke<void>("leave", { request }),
+  /** "Save changes?" with three buttons; resolves to the clicked button's label (or Yes / No / Cancel). */
+  askUnsaved: (text: string, title: string, labels: { save: string; discard: string; cancel: string }) =>
+    message(text, { title, kind: "warning", buttons: { yes: labels.save, no: labels.discard, cancel: labels.cancel } }),
 };
