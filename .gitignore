@@ -1,0 +1,36 @@
+# OS
+.DS_Store
+Thumbs.db
+
+# Node / Frontend
+node_modules/
+dist/
+coverage/
+
+# Rust / Tauri
+src-tauri/target/
+*.dmg
+*.app
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+htmlcov/
+.coverage
+
+# Env & Secrets (NEVER commit secrets)
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.sqlite
+*.db
+secrets.*
+
+# Local PoC data
+tmp/
+exports/

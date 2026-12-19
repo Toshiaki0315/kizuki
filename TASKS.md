@@ -1,0 +1,33 @@
+# TASKS.md - Kizuki Development Roadmap
+
+## Phase 0: 初期環境セットアップ (Done in starter zip)
+- [x] フォルダ構成作成 (`methods/`, `samples/`, `tests/`, `src/`, `src-tauri/`)
+- [x] `CLAUDE.md` / `AGENTS.md` / `SPECIFICATIONS.md` / `SECURITY_AND_LICENSES.md`
+- [x] 20種類の教師なし異常検知スクリプト (`methods/*.py`)
+- [x] 30種類のサンプルCSV (`samples/機器名-取得データ種別.csv`, 各10,000点, 先頭30%正常)
+- [x] Python テスト基盤 (`tests/test_methods.py`)
+
+## Phase 1: Python エンジン検証 & CLI 統合
+- [x] `make setup-py && make test-py` を通して20手法すべてを検証 (2026-12-19: pytest 全件パス、サンプルCSVで20手法の CLI 実行も確認)
+- [x] `methods/run_method.py` の多変量CSV対応・エラーハンドリング強化 (TDD, `tests/test_run_method.py`)
+  - [x] CSV読み込みを `methods/data_loader.py` に共通化 (時刻列除外・数値列のみ抽出・欠損値/空CSVを拒否)
+  - [x] 入力検証とすべてのエラーを `{"error": ...}` JSON + 終了コード1で出力 (`methods/cli_utils.py` を compare.py と共有)
+  - [x] `sgd_ocsvm` が片方向のずれしか検出できない問題を修正 (Nystroem RBF カーネル近似を追加)
+- [x] 複数手法を一括比較実行する `methods/compare.py` の実装 (TDD, `tests/test_compare.py`)
+
+## Phase 2: Tauri v2 GUI (CSV PoC 版)
+- [ ] CSV読み込み UI + データプレビュー + 時系列グラフ描画
+- [ ] 正常学習範囲スライダー (デフォルト 0%〜30%)
+- [ ] 手法選択・解説パネル (概要 / アルゴリズム / メリット / デメリット、日英切替)
+- [ ] 予兆/異常閾値の自動算出表示 + 手動スライダー変更による即時再評価
+- [ ] 複数手法の並列比較ビュー & レポート出力
+
+## Phase 3: DB 接続対応
+- [ ] DB接続設定 UI (macOS Keychain 連携)
+- [ ] PostgreSQL / TimescaleDB / SQLite アダプタ実装 (TDD)
+- [ ] クエリ範囲指定での学習・検証
+
+## Phase 4: リアルタイム予兆検知
+- [ ] 定期ポーリング / ストリーミング取得ループ (Rust async)
+- [ ] アラート通知（予兆 / 異常）
+- [ ] ドリフト監視とモデル再学習ワークフロー

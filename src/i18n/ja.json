@@ -1,0 +1,11 @@
+{
+  "appTitle": "Kizuki - 工場予兆検知 PoC ツール",
+  "loadCsv": "CSVを読み込む",
+  "trainRatio": "正常学習範囲 (%)",
+  "warningThreshold": "予兆閾値",
+  "anomalyThreshold": "異常閾値",
+  "compareMethods": "手法を比較",
+  "pros": "メリット",
+  "cons": "デメリット",
+  "algorithm": "アルゴリズム解説"
+}

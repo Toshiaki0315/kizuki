@@ -1,0 +1,19 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Kizuki",
+  "version": "0.1.0",
+  "identifier": "io.github.toshiaki0315.kizuki",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:5173"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Kizuki",
+        "width": 1280,
+        "height": 840
+      }
+    ]
+  }
+}

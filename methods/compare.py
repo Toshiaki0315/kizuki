@@ -1,0 +1,149 @@
+"""Run several Kizuki methods on the same data and normal range, for side-by-side comparison."""
+from __future__ import annotations
+
+import argparse
+import sys
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Type
+
+import numpy as np
+
+from methods.base import AnomalyDetectorBase, train_split_index
+from methods.cli_utils import emit_error, emit_json, finite_or_none, parse_json_object, validate_train_ratio
+from methods.data_loader import load_feature_matrix
+from methods.registry import discover_methods
+
+Registry = Mapping[str, Type[AnomalyDetectorBase]]
+
+
+def _score_stats(scores: np.ndarray) -> Dict[str, float]:
+    finite = scores[np.isfinite(scores)]
+    if finite.size == 0:
+        return {k: 0.0 for k in ("min", "max", "mean", "std", "p50", "p95", "p99")}
+    p50, p95, p99 = np.percentile(finite, [50, 95, 99])
+    values = {
+        "min": np.min(finite),
+        "max": np.max(finite),
+        "mean": np.mean(finite),
+        "std": np.std(finite),
+        "p50": p50,
+        "p95": p95,
+        "p99": p99,
+    }
+    return {k: round(float(v), 6) for k, v in values.items()}
+
+
+def _resolve_method_ids(method_ids: Optional[Sequence[str]], registry: Registry) -> List[str]:
+    if method_ids is None:
+        return list(registry.keys())
+    ids = list(method_ids)
+    if not ids:
+        raise ValueError("method_ids must not be empty")
+    unknown = [m for m in ids if m not in registry]
+    if unknown:
+        raise ValueError(f"Unknown method(s): {', '.join(unknown)}")
+    return ids
+
+
+def _run_one(
+    cls: Type[AnomalyDetectorBase],
+    X: np.ndarray,
+    train_ratio: float,
+    params: Optional[Dict[str, Any]],
+    include_series: bool,
+) -> Dict[str, Any]:
+    meta = cls.METADATA
+    entry: Dict[str, Any] = {
+        "method_id": meta.id,
+        "name": {"ja": meta.name_ja, "en": meta.name_en},
+        "category": meta.category,
+    }
+    try:
+        result = cls(params=params).fit_and_detect(X, train_ratio=train_ratio)
+    except Exception as exc:  # one broken method must not stop the comparison
+        entry.update(status="error", error=f"{type(exc).__name__}: {exc}")
+        return entry
+
+    scores = np.asarray(result["scores"], dtype=float)
+    split = result["train_end_index"]
+    entry.update(result, status="ok")
+    entry["score_stats"] = {"train": _score_stats(scores[:split]), "all": _score_stats(scores)}
+    if include_series:
+        entry["scores"] = finite_or_none(result["scores"])
+    else:
+        entry.pop("scores")
+        entry.pop("labels")
+    return entry
+
+
+def compare_methods(
+    X: np.ndarray,
+    method_ids: Optional[Sequence[str]] = None,
+    train_ratio: float = 0.3,
+    params_by_method: Optional[Mapping[str, Dict[str, Any]]] = None,
+    include_series: bool = True,
+    registry: Optional[Registry] = None,
+) -> Dict[str, Any]:
+    """Fit every requested method on the same leading normal range of X and collect results.
+
+    A method that raises is reported with status "error" and does not stop the others.
+    """
+    reg = registry if registry is not None else discover_methods()
+    ids = _resolve_method_ids(method_ids, reg)
+    params_by_method = params_by_method or {}
+
+    X_arr = np.asarray(X, dtype=float)
+    if X_arr.ndim == 1:
+        X_arr = X_arr.reshape(-1, 1)
+
+    results = [
+        _run_one(reg[mid], X_arr, train_ratio, params_by_method.get(mid), include_series)
+        for mid in ids
+    ]
+    n_samples = len(X_arr)
+    return {
+        "n_samples": n_samples,
+        "n_features": X_arr.shape[1],
+        "train_ratio": train_ratio,
+        "train_end_index": train_split_index(n_samples, train_ratio),
+        "results": results,
+    }
+
+
+def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Compare several Kizuki methods on one CSV")
+    parser.add_argument("--csv", required=True, help="Path to CSV file")
+    parser.add_argument("--methods", default=None, help="Comma-separated method IDs (default: all)")
+    parser.add_argument("--train-ratio", type=float, default=0.3, help="Initial normal data ratio")
+    parser.add_argument(
+        "--params", default="{}", help='JSON object of per-method params, e.g. {"knn": {"n_neighbors": 5}}'
+    )
+    parser.add_argument("--no-series", action="store_true", help="Omit per-point scores and labels")
+    return parser.parse_args(argv)
+
+
+def _run(args: argparse.Namespace) -> Dict[str, Any]:
+    validate_train_ratio(args.train_ratio)
+    params = parse_json_object(args.params, "--params")
+    method_ids = [m.strip() for m in args.methods.split(",") if m.strip()] if args.methods else None
+    X, columns = load_feature_matrix(args.csv)
+    result = compare_methods(
+        X,
+        method_ids=method_ids,
+        train_ratio=args.train_ratio,
+        params_by_method=params,
+        include_series=not args.no_series,
+    )
+    result["feature_columns"] = columns
+    return result
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    try:
+        emit_json(_run(_parse_args(argv)))
+    except (OSError, ValueError) as exc:  # CliError is a ValueError
+        return emit_error(str(exc))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

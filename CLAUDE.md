@@ -1,0 +1,35 @@
+# CLAUDE.md - Kizuki Project Instructions
+
+## Project Overview
+- **App Name**: Kizuki (気づき)
+- **Repository**: `git@github.com:Toshiaki0315/kizuki.git`
+- **Target OS**: macOS (Apple Silicon)
+- **Stack**: Tauri v2, TypeScript, Rust, Python (data/ML engine)
+- **Languages**: Japanese (`ja`) & English (`en`) UI and method explanations
+- **Development Process**: Strict TDD (Red → Green → Refactor), targeting 90%+ unit test coverage.
+
+## Architecture Rules
+1. **Modular ML Methods (`methods/`)**:
+   - One algorithm per Python file inheriting from `AnomalyDetectorBase` in `methods/base.py`.
+   - Every method must expose `METADATA` with bilingual (`ja` / `en`) `name`, `summary`, `algorithm`, `pros`, `cons`, `category`, and `default_params`.
+   - Scores must be normalized so that **higher score = more anomalous**.
+   - Auto-compute `warning_threshold` and `anomaly_threshold` from training normal-range scores, and always allow manual overrides without retraining when only thresholds change.
+2. **Data Source Abstraction**:
+   - Phase 1: Batch CSV loader (`samples/機器名-取得データ種別.csv`).
+   - Phase 2: Database connector (TimescaleDB/PostgreSQL/SQLite/MySQL) with credentials kept strictly outside Git.
+   - Phase 3: Real-time polling/streaming from connected DB.
+3. **Security & License Hygiene**:
+   - Never commit `.env`, DB credentials, private keys, or customer factory data.
+   - Only add permissive-licensed dependencies (MIT, BSD-3-Clause, Apache-2.0, ISC) unless explicitly approved.
+   - Run `make check-licenses` before adding new libraries.
+4. **Build Commands**:
+   - `make setup-py` — Create `.venv` and install Python dependencies.
+   - `make test-py` — Run pytest with coverage.
+   - `make dev` — Run Tauri v2 dev app.
+   - `make app` / `make dmg` — Build macOS bundle with ad-hoc signing.
+
+## TDD Workflow for New Features
+1. Write failing test first (`tests/` for Python, `src/__tests__/` for TS, `src-tauri/src/` unit tests for Rust).
+2. Implement the minimal clean code to pass.
+3. Refactor keeping functions small and nesting shallow.
+4. Update `TASKS.md` after each verified milestone.

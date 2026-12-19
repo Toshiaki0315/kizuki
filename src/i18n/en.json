@@ -1,0 +1,11 @@
+{
+  "appTitle": "Kizuki - Factory Predictive Maintenance PoC",
+  "loadCsv": "Load CSV",
+  "trainRatio": "Normal Training Range (%)",
+  "warningThreshold": "Warning Threshold",
+  "anomalyThreshold": "Anomaly Threshold",
+  "compareMethods": "Compare Methods",
+  "pros": "Pros",
+  "cons": "Cons",
+  "algorithm": "Algorithm"
+}

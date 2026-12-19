@@ -1,0 +1,51 @@
+# Kizuki (気づき)
+
+工場の各種機械ログを読み込み、**教師なし機械学習**で正常状態を学習して**予兆検知・異常検知**を行う PoC・初心者教育用デスクトップアプリケーション（macOS / Tauri v2 + TypeScript + Rust + Python）。
+
+Kizuki is a local-first desktop tool for factory predictive maintenance PoCs and beginner education. It trains unsupervised anomaly detection models on machine sensor logs, compares ~20 algorithms side-by-side, auto-computes warning/anomaly thresholds, and lets users interactively tune parameters.
+
+## 主な特徴 / Key Features
+- **20種類の教師なし検知手法** (`methods/`): 手法ごとに1ファイルで分離し、追加・差し替えが容易
+- **初心者向け解説表示**: 各手法の概要、アルゴリズム説明、メリット・デメリットを日英 (`ja` / `en`) で保持
+- **閾値・学習範囲の自動設定＋手動調整**:
+  - 正常データ学習範囲（例: 先頭30%）をスライダー/数値で変更可能
+  - 予兆閾値 (Warning) / 異常閾値 (Anomaly) を学習スコア分布から自動算出後に手動変更して影響を即時確認
+- **30種類のサンプルデータ** (`samples/`): `機器名-取得データ種別.csv` 形式、各10,000点（先頭30%=正常、後半=劣化・異常パターン）
+- **段階的データ接続ロードマップ**: CSV一括読み込み → DB接続 (PostgreSQL / TimescaleDB / SQLite / MySQL) → リアルタイム取得
+- **TDD & 高カバレッジ**: pytest / Vitest / cargo test
+
+## フォルダ構成 / Directory Structure
+```text
+kizuki/
+├── CLAUDE.md                 # Claude Code 向け開発ルール
+├── AGENTS.md                 # AIエージェント共通指針
+├── SPECIFICATIONS.md         # 仕様書
+├── TASKS.md                  # 実装タスクチェックリスト
+├── SECURITY_AND_LICENSES.md  # セキュリティ・ライセンス確認指針
+├── Makefile                  # make dev / app / dmg / test
+├── methods/                  # 教師なし異常検知アルゴリズム (20手法)
+│   ├── base.py               # 共通インターフェース & 自動閾値算出
+│   ├── registry.py           # 手法の動的読み込み
+│   ├── run_method.py         # Tauri/Rust 連携用 CLI (JSON出力)
+│   └── *.py                  # 各手法スクリプト
+├── samples/                  # 30種類の工場機器ログCSV (各10,000点)
+├── tests/                    # Python TDD テストスイート
+├── src/                      # TypeScript フロントエンド & i18n (ja/en)
+└── src-tauri/                # Rust バックエンド (Tauri v2)
+```
+
+## クイックスタート (macOS)
+```bash
+# 1. Python 仮想環境と依存パッケージ導入
+make setup-py
+
+# 2. Python テスト実行
+make test-py
+
+# 3. Node パッケージ導入 & 開発起動 (Tauri v2 セットアップ後)
+npm install
+make dev
+```
+
+## ライセンス / License
+MIT License（想定）。各依存ライブラリのライセンス確認手順は `SECURITY_AND_LICENSES.md` を参照してください。
