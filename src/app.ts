@@ -5,13 +5,11 @@ import {
   evaluateResult,
   isStale,
   pickDefaultSample,
-  sliderRange,
   type ThresholdOverrides,
 } from "./lib/derive";
-import { formatNumber } from "./lib/format";
 import { groupMethods } from "./lib/groups";
 import { menuAction } from "./lib/menuActions";
-import { coerceParam, formatParam } from "./lib/params";
+import { coerceParam } from "./lib/params";
 import { labelSegments, mergeSegments } from "./lib/segments";
 import { createStore } from "./lib/store";
 import { MIN_VIEW_POINTS, panView, sameView, zoomView, type ViewRange } from "./lib/viewRange";
@@ -20,11 +18,15 @@ import { adjustTrainPercents, percentToRatio, startToRatio, suggestedPercents, t
 import type { Locale, MethodMetadata, MethodResult, MethodResultOk, PythonStatus, SampleFile, Series, Thresholds } from "./types";
 import { createScoreChart, createSignalChart, type ScoreChart, type ScoreOverlay, type SignalChart, type ViewSync } from "./ui/charts";
 import { clear, el } from "./ui/dom";
-import { buildGuideTab, buildMethodCard } from "./ui/guide";
+import { buildGuideTab, revealCard } from "./ui/guide";
 import { buildMatrixTable } from "./ui/matrix";
 import { buildMethodPicker } from "./ui/methodPicker";
+import { buildSourceBar, type DataSource } from "./ui/sourceBar";
+import { buildExportPanel } from "./ui/exportPanel";
+import { buildSettingsDialog } from "./ui/settingsDialog";
+import { buildThresholdPanel, type ThresholdPanel } from "./ui/thresholdPanel";
+import { loadLocale, saveLocale } from "./lib/prefs";
 import { buildSetupPanel } from "./ui/setupGuide";
-import { buildSummaryTable } from "./ui/summary";
 
 type Tab = "signal" | "matrix" | "guide";
 /** auto/default: as suggested by the engine on CSV load; manual: edited by the user. */
@@ -38,6 +40,8 @@ interface AppState {
   methods: MethodMetadata[];
   csvPath: string | null;
   series: Series | null;
+  /** Only "csv" works for now; the others are planned. */
+  source: DataSource;
   train: TrainPercents;
   trainMode: TrainMode;
   /** x range shown in both charts; null = the whole series. */
@@ -47,20 +51,21 @@ interface AppState {
   active: string | null;
   overrides: ThresholdOverrides;
   tab: Tab;
+  settingsOpen: boolean;
   busy: string | null;
   error: string | null;
   info: string | null;
   python: PythonStatus | null;
 }
 
-const SUMMARY_LIMIT = 5;
 
 const store = createStore<AppState>({
-  locale: "ja",
+  locale: loadLocale(),
   samples: [],
   methods: [],
   csvPath: null,
   series: null,
+  source: "csv",
   train: DEFAULT_TRAIN,
   trainMode: "default",
   view: null,
@@ -69,6 +74,7 @@ const store = createStore<AppState>({
   active: null,
   overrides: {},
   tab: "signal",
+  settingsOpen: false,
   busy: null,
   error: null,
   info: null,
@@ -131,7 +137,7 @@ function setTrain(edit: Partial<TrainPercents>): void {
 
 async function openCsv(): Promise<void> {
   const s = store.get();
-  if (s.busy || !s.python?.ready) return;
+  if (s.busy || !s.python?.ready || s.source !== "csv") return;
   const path = await api.pickCsv().catch((e) => {
     store.set({ error: String(e) });
     return null;
@@ -139,9 +145,15 @@ async function openCsv(): Promise<void> {
   if (path) await loadCsv(path);
 }
 
+function chooseSource(source: DataSource): void {
+  const L = store.get().locale;
+  store.set({ source, info: source === "csv" ? null : t(L, "sourceNotReady") });
+}
+
 function onMenu(id: unknown): void {
   const action = menuAction(id);
   if (action?.kind === "open") void openCsv();
+  else if (action?.kind === "settings") store.set({ settingsOpen: true });
   else if (action?.kind === "export") void exportReport(action.report);
 }
 
@@ -254,13 +266,10 @@ const root = document.getElementById("app") as HTMLElement;
 const ui = {
   sampleSelect: el("select", { class: "sample-select" }),
   sampleMeta: el("span", { class: "pill" }),
-  openBtn: el("button", { class: "btn" }),
-  sourceLabel: el("label", { class: "muted small" }),
-  sourceSelect: el("select", { class: "source-select" }),
-  exportMenu: el("details", { class: "export-menu" }),
-  settingsBtn: el("button", { class: "btn", attrs: { disabled: "" } }),
-  langJa: el("button", { class: "lang", text: "日本語" }),
-  langEn: el("button", { class: "lang", text: "EN" }),
+  sourceHost: el("div", { class: "source-host" }),
+  settingsBtn: el("button", { class: "btn icon-btn", text: "⚙\uFE0E" }),
+  exportHost: el("div", { class: "export-host" }),
+  dialogHost: el("div", { class: "dialog-host" }),
   sidebarTitle: el("h2", { class: "sidebar-title" }),
   trainTitle: el("div", { class: "train-title" }),
   trainSub: el("div", { class: "muted small" }),
@@ -297,16 +306,12 @@ const ui = {
   scoreHeader: el("div", { class: "chart-header" }),
   scoreChart: el("div", { class: "chart" }),
   stale: el("div", { class: "notice hidden" }),
-  thresholdPanel: el("div", { class: "threshold-panel" }),
-  guidePanel: el("div", { class: "card guide-panel" }),
-  summaryPanel: el("div", { class: "card summary-panel" }),
+  thresholdHost: el("div", { class: "threshold-host" }),
 };
 
 function buildLayout(): void {
   ui.sampleSelect.addEventListener("change", () => void loadCsv(ui.sampleSelect.value));
-  ui.openBtn.addEventListener("click", () => void openCsv());
-  ui.langJa.addEventListener("click", () => store.set({ locale: "ja" }));
-  ui.langEn.addEventListener("click", () => store.set({ locale: "en" }));
+  ui.settingsBtn.addEventListener("click", () => store.set({ settingsOpen: true }));
   const value = (ev: Event) => Number((ev.target as HTMLInputElement).value);
   const onStart = (ev: Event) => setTrain({ start: value(ev) });
   const onEnd = (ev: Event) => setTrain({ end: value(ev) });
@@ -325,12 +330,11 @@ function buildLayout(): void {
   const header = el("header", { class: "topbar" }, [
     el("div", { class: "topbar-main" }, [
       el("div", { class: "row" }, [
+        ui.sourceHost,
         el("div", { class: "sample-box" }, [ui.sampleSelect, ui.sampleMeta]),
-        ui.openBtn,
         el("div", { class: "spacer" }),
-        el("div", { class: "lang-toggle" }, [ui.langJa, ui.langEn]),
+        ui.settingsBtn,
       ]),
-      el("div", { class: "row" }, [el("div", { class: "source-box" }, [ui.sourceLabel, ui.sourceSelect]), el("div", { class: "spacer" }), ui.exportMenu, ui.settingsBtn]),
     ]),
   ]);
 
@@ -348,6 +352,8 @@ function buildLayout(): void {
       ui.trainReason,
       ui.trainReset,
     ]),
+    ui.thresholdHost,
+    ui.exportHost,
   ]);
 
   ui.signalTab.append(
@@ -358,13 +364,11 @@ function buildLayout(): void {
       ui.scoreHeader,
       ui.stale,
       ui.scoreChart,
-      ui.thresholdPanel,
     ]),
-    el("div", { class: "bottom-grid" }, [ui.guidePanel, ui.summaryPanel]),
   );
 
   const main = el("main", { class: "content" }, [ui.tabs, ui.banner, ui.infoBanner, ui.setupHost, ui.signalTab, ui.matrixTab, ui.guideTab]);
-  root.append(header, el("div", { class: "body" }, [sidebar, main]), ui.busy);
+  root.append(header, el("div", { class: "body" }, [sidebar, main]), ui.busy, ui.dialogHost);
 }
 
 // --- rendering ----------------------------------------------------------------
@@ -404,44 +408,35 @@ function renderHeader(s: AppState): void {
     if (s.csvPath) ui.sampleSelect.value = s.csvPath;
   }
   ui.sampleMeta.textContent = s.series ? `${t(L, "rows", { n: s.series.n_samples.toLocaleString("en-US") })} · ${t(L, "unsupervisedData")}` : "";
-  ui.openBtn.textContent = t(L, "openFile");
-  if (changed("sources", [L])) {
-    // Only CSV works for now; the database and real-time sources are listed but not selectable yet.
-    ui.sourceLabel.textContent = t(L, "sourceLabel");
-    clear(ui.sourceSelect);
-    ui.sourceSelect.append(
-      el("option", { text: t(L, "sourceCsv"), attrs: { value: "csv", selected: "" } }),
-      el("option", { text: `${t(L, "sourceDb")} — ${t(L, "comingSoon")}`, attrs: { value: "db", disabled: "" } }),
-      el("option", { text: `${t(L, "sourceRealtime")} — ${t(L, "comingSoon")}`, attrs: { value: "realtime", disabled: "" } }),
-    );
-    ui.sourceSelect.value = "csv";
+  const ready = !!s.python?.ready;
+  if (changed("sources", [s.source, L, !!s.busy, ready])) {
+    clear(ui.sourceHost);
+    ui.sourceHost.append(buildSourceBar({ source: s.source, locale: L, busy: !!s.busy, ready }, { onSource: chooseSource, onOpen: () => void openCsv() }));
   }
+  ui.sampleSelect.disabled = s.source !== "csv" || !!s.busy;
   const canExport = !s.busy && !!s.series && orderedResults(s).length > 0;
-  ui.exportMenu.classList.toggle("disabled", !canExport);
-  if (!canExport) ui.exportMenu.open = false;
   if (changed("exportMenuEnabled", [canExport])) void api.setExportMenuEnabled(canExport).catch(() => undefined);
-  if (changed("exportMenu", [L])) {
-    clear(ui.exportMenu);
-    const item = (kind: ReportKind, key: "exportSummary" | "exportPoints" | "exportHtml") =>
-      el("button", {
-        class: "menu-item",
-        text: t(L, key),
-        on: {
-          click: () => {
-            ui.exportMenu.open = false;
-            void exportReport(kind);
-          },
-        },
-      });
-    ui.exportMenu.append(
-      el("summary", { class: "btn", text: t(L, "export") }),
-      el("div", { class: "menu" }, [item("html", "exportHtml"), item("summary", "exportSummary"), item("points", "exportPoints")]),
-    );
+  if (changed("exportPanel", [canExport, L])) {
+    clear(ui.exportHost);
+    ui.exportHost.append(buildExportPanel({ locale: L, enabled: canExport }, { onExport: (kind) => void exportReport(kind) }));
   }
-  ui.settingsBtn.textContent = t(L, "settings");
-  ui.settingsBtn.title = t(L, "comingSoon");
-  ui.langJa.classList.toggle("active", L === "ja");
-  ui.langEn.classList.toggle("active", L === "en");
+  ui.settingsBtn.title = t(L, "settings");
+  ui.settingsBtn.setAttribute("aria-label", t(L, "settings"));
+  renderSettings(s);
+}
+
+function setLocale(locale: Locale): void {
+  saveLocale(locale);
+  store.set({ locale });
+}
+
+function renderSettings(s: AppState): void {
+  if (!changed("settings", [s.settingsOpen, s.locale])) return;
+  clear(ui.dialogHost);
+  if (!s.settingsOpen) return;
+  const dialog = buildSettingsDialog({ locale: s.locale }, { onLocale: setLocale, onClose: () => store.set({ settingsOpen: false }) });
+  ui.dialogHost.append(dialog);
+  dialog.focus();
 }
 
 function renderSidebar(s: AppState): void {
@@ -646,94 +641,25 @@ function renderZoomBar(s: AppState): void {
   ui.panRight.disabled ||= !!s.view && s.view.max >= n - 1;
 }
 
-function thresholdControl(
-  s: AppState,
-  r: MethodResultOk,
-  which: keyof Thresholds,
-  labelKey: "warningThreshold" | "anomalyThreshold",
-): { root: HTMLElement; update(thr: Thresholds, count: number): void } {
-  const L = s.locale;
-  const id = r.method_id;
-  const number = el("input", { class: "num wide", attrs: { type: "number", step: "any" } });
-  const slider = el("input", { class: `slider ${which === "warning_threshold" ? "orange" : "red"}`, attrs: { type: "range" } });
-  const count = el("span", { class: "muted small" });
-  const auto = el("span", { class: "muted small", text: t(L, "autoValue", { v: formatNumber(r.auto_thresholds[which]) }) });
-  slider.addEventListener("input", () => setThreshold(id, which, Number(slider.value)));
-  number.addEventListener("change", () => setThreshold(id, which, Number(number.value)));
-  const total = r.scores.length.toLocaleString("en-US");
-  return {
-    root: el("div", { class: "thr-control" }, [el("label", { text: t(L, labelKey) }), number, slider, count, auto]),
-    update(thr, n) {
-      const range = sliderRange(r, thr);
-      slider.min = String(range.min);
-      slider.max = String(range.max);
-      slider.step = String(range.step);
-      slider.value = String(thr[which]);
-      if (document.activeElement !== number) number.value = formatNumber(thr[which]).replace(/,/g, "");
-      count.textContent = t(L, "detected", { n: n.toLocaleString("en-US"), total });
-    },
-  };
-}
-
-let thresholdControls: Array<{ which: "warning" | "anomaly"; update(thr: Thresholds, count: number): void }> = [];
+let thresholdPanel: ThresholdPanel | null = null;
 
 function renderThresholdPanel(s: AppState, r: MethodResultOk | null): void {
   const L = s.locale;
-  if (changed("thresholdPanel", [r, L])) {
-    clear(ui.thresholdPanel);
-    thresholdControls = [];
-    ui.thresholdPanel.classList.toggle("hidden", !r);
-    if (!r) return;
-    const warning = thresholdControl(s, r, "warning_threshold", "warningThreshold");
-    const anomaly = thresholdControl(s, r, "anomaly_threshold", "anomalyThreshold");
-    thresholdControls = [
-      { which: "warning", update: warning.update },
-      { which: "anomaly", update: anomaly.update },
-    ];
-    const paramInputs = Object.entries(r.params).map(([name, value]) =>
-      el("input", { class: "num param", attrs: { name, value: formatParam(value), title: name } }),
+  if (changed("thresholdPanel", [r, L, s.methods])) {
+    const meta = r ? metasById(s)[r.method_id] : undefined;
+    thresholdPanel = buildThresholdPanel(
+      { result: r, methodName: r ? localized(meta?.name ?? r.name, L) : null, locale: L },
+      {
+        onThreshold: (which, value) => r && setThreshold(r.method_id, which, value),
+        onReset: () => r && resetThresholds(r.method_id),
+        onUpdateParams: (inputs) => r && updateParams(r.method_id, inputs),
+      },
     );
-    const params = el("div", { class: "params" }, [
-      el("span", { class: "muted small", text: `${t(L, "hyperparams")}:` }),
-      ...paramInputs.flatMap((input) => [el("label", { class: "small", text: input.name }), input]),
-      el("button", { class: "btn small", text: t(L, "update"), on: { click: () => updateParams(r.method_id, paramInputs) } }),
-      el("button", { class: "btn small ghost", text: t(L, "resetThresholds"), on: { click: () => resetThresholds(r.method_id) } }),
-    ]);
-    ui.thresholdPanel.append(el("div", { class: "panel-title", text: t(L, "thresholdPanel") }), el("div", { class: "thr-row" }, [warning.root, anomaly.root]), params);
+    clear(ui.thresholdHost);
+    ui.thresholdHost.append(thresholdPanel.root);
   }
-  if (!r) return;
-  const thr = effectiveThresholds(r, s.overrides);
-  const { counts } = evaluateResult(r, s.overrides);
-  for (const c of thresholdControls) c.update(thr, c.which === "warning" ? counts.warning : counts.anomaly);
-}
-
-function renderBottom(s: AppState): void {
-  const L = s.locale;
-  const metas = metasById(s);
-  if (changed("guidePanel", [s.active, s.methods, L])) {
-    clear(ui.guidePanel);
-    const m = s.active ? metas[s.active] : undefined;
-    ui.guidePanel.classList.toggle("hidden", !m);
-    if (m) {
-      ui.guidePanel.append(el("div", { class: "panel-title", text: `📄 ${t(L, "guideTitle", { name: localized(m.name, L) })}` }), buildMethodCard(m, L));
-    }
-  }
-  if (changed("summary", [s.results, s.overrides, s.active, s.methods, L])) {
-    clear(ui.summaryPanel);
-    const results = orderedResults(s);
-    const header = el("div", { class: "panel-head" }, [
-      el("div", { class: "panel-title", text: `📊 ${t(L, "summaryTitle", { n: SUMMARY_LIMIT })}` }),
-      results.length > SUMMARY_LIMIT
-        ? el("button", { class: "link", text: t(L, "showAll"), on: { click: () => store.set({ tab: "matrix" }) } })
-        : null,
-    ]);
-    ui.summaryPanel.append(
-      header,
-      results.length
-        ? buildSummaryTable({ results, metas, overrides: s.overrides, active: s.active, locale: L, limit: SUMMARY_LIMIT, onSelect: (id) => store.set({ active: id }) })
-        : el("p", { class: "muted", text: t(L, "noResults") }),
-    );
-  }
+  if (!r || !thresholdPanel) return;
+  thresholdPanel.update(effectiveThresholds(r, s.overrides), evaluateResult(r, s.overrides).counts);
 }
 
 function renderMatrix(s: AppState): void {
@@ -773,9 +699,16 @@ function renderMatrix(s: AppState): void {
 }
 
 function renderGuideTab(s: AppState): void {
-  if (s.tab !== "guide" || !changed("guideTab", [s.methods, s.locale])) return;
-  clear(ui.guideTab);
-  ui.guideTab.append(buildGuideTab(s.methods, s.locale));
+  const open = s.tab === "guide";
+  // Opening the tab (or choosing another method meanwhile) brings the method of the signal tab into view.
+  const reveal = changed("guideReveal", [open, s.active]) && open;
+  if (open && changed("guideTab", [s.methods, s.locale, s.active])) {
+    clear(ui.guideTab);
+    ui.guideTab.append(buildGuideTab(s.methods, s.locale, s.active));
+  }
+  if (!reveal) return;
+  const card = ui.guideTab.querySelector<HTMLElement>(".method-card.current");
+  if (card) requestAnimationFrame(() => revealCard(card, false));
 }
 
 function render(s: AppState): void {
@@ -784,7 +717,6 @@ function render(s: AppState): void {
   renderTabs(s);
   renderStatus(s);
   renderSignal(s);
-  renderBottom(s);
   renderMatrix(s);
   renderGuideTab(s);
 }

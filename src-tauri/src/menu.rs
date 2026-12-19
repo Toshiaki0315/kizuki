@@ -17,6 +17,7 @@ pub const EXPORT_ITEMS: [Item; 3] = [Item::ExportHtml, Item::ExportSummary, Item
 /// Menu items: the app's own actions first, then standard items handled by macOS itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Item {
+    Settings,
     OpenCsv,
     ExportHtml,
     ExportSummary,
@@ -44,6 +45,7 @@ impl Item {
     /// Id of an app action (also the menu item id); None for items macOS handles.
     pub fn action(self) -> Option<&'static str> {
         match self {
+            Item::Settings => Some("open-settings"),
             Item::OpenCsv => Some("open-csv"),
             Item::ExportHtml => Some("export-html"),
             Item::ExportSummary => Some("export-summary"),
@@ -58,13 +60,15 @@ impl Item {
 
     fn accelerator(self) -> Option<&'static str> {
         match self {
+            Item::Settings => Some("CmdOrCtrl+,"),
             Item::OpenCsv => Some("CmdOrCtrl+O"),
             _ => None,
         }
     }
 }
 
-const ACTIONS: [Item; 4] = [
+const ACTIONS: [Item; 5] = [
+    Item::Settings,
     Item::OpenCsv,
     Item::ExportHtml,
     Item::ExportSummary,
@@ -109,7 +113,8 @@ pub fn layout(app_name: &str) -> Vec<Section> {
             app_name,
             Role::Normal,
             &[
-                About, Separator, Services, Separator, Hide, HideOthers, ShowAll, Separator, Quit,
+                About, Separator, Settings, Separator, Services, Separator, Hide, HideOthers,
+                ShowAll, Separator, Quit,
             ],
         ),
         section(
@@ -145,6 +150,7 @@ pub fn label(item: Item, app_name: &str) -> Option<String> {
         Item::About => return Some(format!("{app_name} について")),
         Item::Hide => return Some(format!("{app_name} を非表示")),
         Item::Quit => return Some(format!("{app_name} を終了")),
+        Item::Settings => "設定…",
         Item::OpenCsv => "CSVを開く…",
         Item::ExportHtml => "HTMLレポートを出力…",
         Item::ExportSummary => "サマリーCSVを出力…",
@@ -189,7 +195,11 @@ fn predefined<R: Runtime>(
     let text = label(item, name);
     let t = text.as_deref();
     match item {
-        Item::OpenCsv | Item::ExportHtml | Item::ExportSummary | Item::ExportPoints => {
+        Item::Settings
+        | Item::OpenCsv
+        | Item::ExportHtml
+        | Item::ExportSummary
+        | Item::ExportPoints => {
             unreachable!("app actions are plain menu items")
         }
         Item::About => {
@@ -280,6 +290,7 @@ mod tests {
             labels,
             [
                 "Kizuki について",
+                "設定…",
                 "サービス",
                 "Kizuki を非表示",
                 "ほかを非表示",
@@ -357,6 +368,7 @@ mod tests {
     #[test]
     fn app_actions_are_sent_to_the_page_by_id() {
         assert_eq!(Item::OpenCsv.action(), Some("open-csv"));
+        assert_eq!(Item::Settings.action(), Some("open-settings"));
         assert_eq!(Item::ExportHtml.action(), Some("export-html"));
         assert_eq!(Item::ExportSummary.action(), Some("export-summary"));
         assert_eq!(Item::ExportPoints.action(), Some("export-points"));

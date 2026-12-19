@@ -1,11 +1,14 @@
-import { t } from "../i18n";
+import { localized, t } from "../i18n";
 import { effectiveThresholds, evaluateResult, isStale, type ThresholdOverrides } from "../lib/derive";
 import { minMaxDownsample } from "../lib/downsample";
 import { formatCount, formatMs, formatNumber } from "../lib/format";
 import type { Locale, MethodMetadata, MethodResult, MethodResultOk } from "../types";
 import { COLORS } from "./charts";
 import { el } from "./dom";
-import { methodName } from "./summary";
+
+function methodName(r: MethodResult, metas: Record<string, MethodMetadata>, locale: Locale): string {
+  return localized(metas[r.method_id]?.name ?? r.name, locale);
+}
 
 const SPARK_W = 180;
 const SPARK_H = 36;
