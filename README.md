@@ -5,7 +5,7 @@
 Kizuki is a local-first desktop tool for factory predictive maintenance PoCs and beginner education. It trains unsupervised anomaly detection models on machine sensor logs, compares ~20 algorithms side-by-side, auto-computes warning/anomaly thresholds, and lets users interactively tune parameters.
 
 ## 主な特徴 / Key Features
-- **20種類の教師なし検知手法** (`methods/`): 手法ごとに1ファイルで分離し、追加・差し替えが容易
+- **20種類の教師なし検知手法** (`methods/`): 手法ごとに1ファイルで分離し、追加・差し替えが容易 (一覧は「[解析手法](#解析手法--detection-methods)」)
 - **初心者向け解説表示**: 各手法の概要、アルゴリズム説明、メリット・デメリットを日英 (`ja` / `en`) で保持
 - **閾値・学習範囲の自動設定＋手動調整**:
   - 正常データ学習範囲（開始〜終了）を CSV 読み込み時に自動推定 (`methods/train_range.py`)
@@ -37,6 +37,120 @@ Kizuki is a local-first desktop tool for factory predictive maintenance PoCs and
 アンインストールするときは、`/Applications/Kizuki.app` と Python 環境のフォルダ `~/Library/Application Support/io.github.toshiaki0315.kizuki` を削除します。
 
 **English:** Download `Kizuki_<version>_aarch64.dmg` from the [latest release](https://github.com/Toshiaki0315/kizuki/releases/latest), open it and drag Kizuki to Applications. The app is ad-hoc signed and not notarized: right-click it and choose **Open**, or on newer macOS use **System Settings → Privacy & Security → Open Anyway** after the first attempt. On first launch, copy the setup command shown in the app, run it in Terminal, then press **Check again**.
+
+## 使い方 / Usage
+### 画面の構成
+| 場所 | 内容 |
+| --- | --- |
+| 上部バー | データ取得方法、「CSVを開く…」、サンプルCSVの選択、設定 (歯車ボタン) |
+| 左側 | 正常学習範囲の設定、閾値とハイパーパラメータの調整、レポート出力 |
+| 波形・スコア分析タブ | センサーデータのグラフと、選んだ1手法の異常スコアのグラフ |
+| 手法比較マトリクスタブ | 全手法を同じデータ・同じ学習範囲で実行した比較表 |
+| 教育・手法解説タブ | 全20手法の概要・アルゴリズム・メリット・デメリット |
+
+### 基本の流れ
+1. **データを読み込む**
+   - 起動するとサンプル `CNCフライス盤-振動.csv` が読み込まれます。上部のプルダウンで他のサンプル (30種類) に切り替えられます。
+   - 自分のデータは、データ取得方法を「CSV一括読み込み」にして「CSVを開く…」(またはメニューの「ファイル」→「CSVを開く…」、⌘O) で読み込みます。
+   - CSV の形式: 1行目は列名です。`timestamp` / `time` / `date` / `datetime` / `index` という名前の列は時刻として扱い、それ以外の数値列をすべて特徴量 (センサー値) として使います。欠損値 (空欄) があると読み込めません。
+     ```csv
+     timestamp,value
+     2026-12-01 00:00:00,1.1366
+     2026-12-01 00:00:10,1.2197
+     ```
+2. **正常学習範囲を確認する** (左側の「正常データ学習範囲の設定」)
+   - 教師なし学習なので、「この区間は正常」とみなす範囲だけでモデルを学習します。グラフの緑の帯がその範囲です。
+   - CSV を読み込むと自動で推定され、「自動推定」の印と推定の根拠が表示されます。変化が見つからないときは「既定値」(先頭30%) になります。
+   - 開始・終了はスライダーか数値で変更できます (「手動」になります)。「自動推定に戻す」で推定値に戻ります。
+   - 範囲を変えたあとは、結果に「要再学習」と表示されます。もう一度「実行」してください。
+3. **1つの手法を試す** (波形・スコア分析タブ)
+   - 異常スコアの見出しの横で手法を選び、「▶ 実行」を押します。実行済みの手法には「✓」が付き、切り替えるとすぐ表示されます。
+   - 異常スコアは「大きいほど異常」です。オレンジの破線が予兆閾値、赤の破線が異常閾値です。
+   - センサーデータのグラフでは、予兆と判定された点と区間がオレンジ、異常が赤で色分けされます。
+4. **閾値を調整する** (左側の「閾値の自動算出 & 手動調整」)
+   - 閾値は学習範囲のスコア分布から自動で決まります (予兆: 平均+2σ と 95パーセンタイルの大きい方、異常: 平均+3.5σ と 99パーセンタイルの大きい方)。
+   - スライダーや数値で動かすと、再学習なしで判定と検知数がすぐに変わります。「自動値に戻す」で元に戻ります。
+   - ハイパーパラメータを変えたときは「再計算 (Update)」で、その手法だけを再実行します。
+   - 異常スコアが表示されていないときは、このパネルは操作できません。
+5. **全手法を比較する** (手法比較マトリクスタブ)
+   - 「▶ すべての手法を実行」で20手法をまとめて実行し、予兆・異常の件数、学習・推論時間、自動閾値、スコア推移などを1つの表で比べられます。
+   - 行をクリックすると、その手法を波形・スコア分析タブで表示します。
+6. **手法を学ぶ** (教育・手法解説タブ)
+   - 全手法の解説を、系統ごとに常に表示します。波形・スコア分析で選んでいる手法は青い枠で強調され、タブを開くとその位置へ移動します。
+7. **レポートを出力する** (左側の「レポート出力」、またはメニューの「ファイル」)
+   - **HTMLレポート**: 条件、比較表、グラフ、手法の解説をまとめた1ファイル。ブラウザで開いたり印刷したりできます。
+   - **サマリーCSV**: 手法ごとに1行 (予兆・異常の件数と割合、適用中と自動算出の閾値、処理時間、パラメータなど)。
+   - **時系列CSV**: 全データ点のセンサー値と、手法ごとのスコア・判定。
+   - 画面で調整中の閾値がそのまま反映されます。
+
+### グラフの操作
+- 「＋」「－」で拡大・縮小、「全体表示」で元に戻します。拡大中は「◀」「▶」か、グラフのドラッグで左右に移動できます。
+- センサーデータと異常スコアのグラフは、常に同じ時間範囲を表示します。縦軸は固定なので、移動してもグラフの高さは変わりません。
+
+### 設定
+- 歯車ボタン (またはメニューの「Kizuki」→「設定…」、⌘,) で表示言語 (日本語 / English) を切り替えられます。選んだ言語は次回の起動時も使われます。
+
+**English:**
+Pick a sample or open your own CSV (time columns such as `timestamp` are skipped; every other numeric column is a feature).
+Check the normal training range, which is estimated automatically and can be changed by hand.
+In **Signal & Score Analysis**, choose a method and press **Run**. Higher scores mean more anomalous.
+Tune the warning and anomaly thresholds in the sidebar without retraining.
+In **Comparison Matrix**, run all 20 methods side by side, and read about each one in **Method Guide**.
+Export an HTML report or CSVs from the sidebar or the File menu.
+Switch the language in Settings (gear button or ⌘,).
+
+## 解析手法 / Detection Methods
+20種類の教師なし異常検知手法を5つの系統に分けて収録しています。どの手法も正常学習範囲のデータだけで学習し、「大きいほど異常」なスコアを出します。各手法のアルゴリズム、メリット・デメリットはアプリの「教育・手法解説」タブで読めます。
+
+The app ships 20 unsupervised methods in five groups. Each one learns only from the normal training range and outputs a score where higher means more anomalous. The **Method Guide** tab explains each algorithm with its pros and cons.
+
+### 統計系 / Statistical
+
+| 手法 / Method | 概要 | 特徴 |
+| --- | --- | --- |
+| **Zスコア法**<br>Z-Score | 平均と標準偏差からどれだけ離れているかで異常を判定する最も基本的な統計手法。 | 高速・解釈容易 |
+| **中央値絶対偏差 (MAD)**<br>Median Absolute Deviation (MAD) | 外れ値に頑健な中央値ベースの統計的異常検知手法。 | 外れ値に頑健 |
+| **四分位範囲法 (IQR)**<br>Interquartile Range (IQR) | 箱ひげ図でおなじみの第1・第3四分位数を用いた直感的な異常検知手法。 | 分布の仮定が不要 |
+
+### 時系列・周波数系 / Time Series & Frequency
+
+| 手法 / Method | 概要 | 特徴 |
+| --- | --- | --- |
+| **EWMA 移動平均残差**<br>EWMA Residual | 指数加重移動平均との差分から急変やドリフトを捉える時系列手法。 | 時系列トレンド追従 |
+| **CUSUM 累積和法**<br>CUSUM Change Detection | 小さな平均値ドリフトの蓄積を鋭敏に検出する品質管理の定番手法。 | 緩やかなドリフト検知 |
+| **スペクトル残差 (FFT)**<br>Spectral Residual (FFT) | 周波数領域で周期成分を取り除き、突出した周波数変化やスパイクを検知。 | 急なスパイク検知 |
+
+### 線形・距離系 / Linear & Distance
+
+| 手法 / Method | 概要 | 特徴 |
+| --- | --- | --- |
+| **PCA 再構成誤差**<br>PCA Reconstruction Error | 主成分分析で正常データを圧縮・復元し、復元誤差の大きさで異常を判定。 | 多変量の相関崩れ検知 |
+| **マハラノビス距離 (T²)**<br>Mahalanobis Distance (Hotelling T²) | 変数間の相関を考慮して正常分布からの距離を測る多変量解析の基本手法。 | 相関を考慮した距離 |
+| **ロバスト共分散 (MCD)**<br>Minimum Covariance Determinant (MCD) | 外れ値に強い共分散推定（EllipticEnvelope）に基づく異常検知。 | 汚れた学習データに頑健 |
+| **One-Class SVM**<br>One-Class SVM | 正常データの周りにカーネル法で境界（超球・超平面）を引くノベルティ検知手法。 | 非線形な正常領域 |
+| **SGD One-Class SVM**<br>SGD One-Class SVM | One-Class SVM を確率的勾配降下法で高速化した大規模データ向け手法。 | 大規模データ向け |
+
+### アンサンブル・近傍系 / Ensemble & Proximity
+
+| 手法 / Method | 概要 | 特徴 |
+| --- | --- | --- |
+| **Isolation Forest**<br>Isolation Forest | データをランダムに分割して「孤立しやすさ」から異常を見つける定番アンサンブル手法。 | 高速・多変量対応 |
+| **局所外れ値因子 (LOF)**<br>Local Outlier Factor (LOF) | 近傍データとの局所的な密度差を比較して異常を検知する手法。 | 局所密度の変化に強い |
+| **k近傍距離法 (kNN)**<br>k-Nearest Neighbors Distance | 学習データ中の最も近い k 個の正常点までの平均距離で異常を判定。 | 直感的な距離ベース |
+| **k-means クラスタ距離**<br>k-Means Centroid Distance | 正常状態を複数クラスタで表現し、最も近い中心点からの距離を異常スコア化。 | 複数の運転モードに対応 |
+
+### 確率・ニューラル系 / Probabilistic & Neural
+
+| 手法 / Method | 概要 | 特徴 |
+| --- | --- | --- |
+| **混合ガウスモデル (GMM)**<br>Gaussian Mixture Model (GMM) | 複数の正規分布の重ね合わせで正常データの確率密度を推定する手法。 | 多峰分布を確率で表現 |
+| **カーネル密度推定 (KDE)**<br>Kernel Density Estimation (KDE) | 分布形状を仮定せず滑らかな確率密度を推定して低密度領域を検出。 | 分布形状を柔軟に推定 |
+| **ECOD (経験累積分布法)**<br>Empirical Cumulative Distribution (ECOD) | ハイパーパラメータ不要で高速な近年定番の確率的異常検知手法。 | パラメータ調整がほぼ不要 |
+| **ヒストグラム法 (HBOS)**<br>Histogram-based Outlier Score (HBOS) | 特徴量ごとにヒストグラムを作り、出現頻度が低い点を高速に検知。 | 超高速なヒストグラム法 |
+| **MLP オートエンコーダ**<br>MLP AutoEncoder | ニューラルネットで正常データを圧縮・復元し、復元誤差の大きさで異常を検知。 | 複雑なパターンを学習 |
+
+- どの手法も、複数の数値列をまとめて入力でき、時点ごとに1つのスコアを出します。多変量データ (数値列が2つ以上) では、変数間の相関を使う手法 (マハラノビス距離、PCA、MCD など) が特に役立ちます。
+- 手法は `methods/<手法名>.py` に1ファイルずつあり、ファイル名は上の表の日本語名です (例: `methods/Zスコア法.py`)。`AnomalyDetectorBase` (`methods/base.py`) を継承し、`METADATA` を持つクラスのファイルを `methods/` に追加すると、新しい手法として自動で読み込まれます (画面では「その他」の系統に表示されます)。
 
 ## フォルダ構成 / Directory Structure
 ```text
