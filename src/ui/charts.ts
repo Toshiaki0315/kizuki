@@ -1,10 +1,10 @@
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 
-import { indexAxis, markerSeries } from "../lib/chartData";
+import { fixedYRange, indexAxis, markerSeries } from "../lib/chartData";
 import { formatNumber } from "../lib/format";
 import type { Segment } from "../lib/segments";
-import { normalizeView, panView, zoomView, type ViewRange } from "../lib/viewRange";
+import { normalizeView, panView, type ViewRange } from "../lib/viewRange";
 import type { Label, Series, Thresholds } from "../types";
 
 export const COLORS = {
@@ -73,12 +73,10 @@ export interface ViewSync {
   set(view: ViewRange | null): void;
 }
 
-const ZOOM_STEP = 1.25;
-
 /**
  * Keeps a chart's x scale in step with the shared view.
- * Drag-select and double-click (uPlot built-ins) and pinch / ⌘+scroll / horizontal swipes report
- * their change through `sync.set`; `apply` moves this chart without reporting back.
+ * Zooming is left to the toolbar buttons; while zoomed in, dragging the plot moves the view.
+ * `apply` moves this chart to the shared view without reporting it back.
  */
 export function linkView(n: number, sync: ViewSync) {
   let applying = false;
@@ -93,34 +91,47 @@ export function linkView(n: number, sync: ViewSync) {
     }
   };
   const apply = (view: ViewRange | null) => {
-    if (chart) quietly(() => chart?.setScale("x", view ?? { min: 0, max: Math.max(n - 1, 1) }));
+    if (!chart) return;
+    chart.over.style.cursor = view ? "grab" : "";
+    quietly(() => chart?.setScale("x", view ?? { min: 0, max: Math.max(n - 1, 1) }));
   };
   const onScale = (u: uPlot, key: string) => {
     if (key !== "x" || applying || !chart) return;
     sync.set(normalizeView({ min: u.scales.x.min ?? 0, max: u.scales.x.max ?? n - 1 }, n));
   };
-  const onWheel = (e: WheelEvent) => {
-    if (!chart) return;
-    if (e.ctrlKey || e.metaKey) {
-      e.preventDefault();
-      const anchor = chart.posToVal(e.offsetX, "x");
-      sync.set(zoomView(sync.get(), n, e.deltaY > 0 ? ZOOM_STEP : 1 / ZOOM_STEP, anchor));
-    } else if (Math.abs(e.deltaX) > Math.abs(e.deltaY) && sync.get()) {
-      e.preventDefault();
-      sync.set(panView(sync.get(), n, e.deltaX / Math.max(chart.over.clientWidth, 1)));
-    }
+  const onMouseDown = (e: MouseEvent) => {
+    const from = sync.get();
+    if (!chart || !from || e.button !== 0) return;
+    e.preventDefault();
+    const over = chart.over;
+    const startX = e.clientX;
+    over.style.cursor = "grabbing";
+    const move = (ev: MouseEvent) => sync.set(panView(from, n, (startX - ev.clientX) / Math.max(over.clientWidth, 1)));
+    const up = () => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", up);
+      over.style.cursor = sync.get() ? "grab" : "";
+    };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
   };
   return {
     hook: onScale,
     attach(u: uPlot) {
       chart = u;
-      u.over.addEventListener("wheel", onWheel, { passive: false });
+      u.over.addEventListener("mousedown", onMouseDown);
       apply(sync.get());
     },
     apply,
     quietly,
   };
 }
+
+/** uPlot cursor options: no drag-to-zoom and no double-click reset (the toolbar does both). */
+const CURSOR: uPlot.Cursor = {
+  drag: { x: false, y: false, setScale: false },
+  bind: { dblclick: () => null },
+};
 
 function observeWidth(container: HTMLElement, chart: uPlot, height: number): ResizeObserver {
   const ro = new ResizeObserver(() => chart.setSize({ width: Math.max(container.clientWidth, 200), height }));
@@ -168,12 +179,14 @@ export function createSignalChart(
     points: { show: true, size: 4, stroke: color, fill: color },
   });
 
+  // Fixed over the whole series: zooming and moving change only the x axis.
+  const yRange = fixedYRange(series.values, [], 0.05);
   const opts: uPlot.Options = {
     width: Math.max(container.clientWidth, 200),
     height,
-    scales: { x: { time: false } },
+    scales: { x: { time: false }, y: { range: () => yRange } },
     axes: [{ ...AXIS }, { ...AXIS, size: 60 }],
-    cursor: { drag: { x: true, y: false } },
+    cursor: CURSOR,
     series: [
       { label: labels.time, value: (_u, v) => (v == null ? "" : (ts?.[v] ?? String(v))) },
       ...series.feature_columns.map((c, i) => ({ label: c, stroke: COLORS.signal[i % COLORS.signal.length], width: 1 })),
@@ -254,23 +267,23 @@ export function createScoreChart(
 ): ScoreChart {
   const link = linkView(scores.length, sync);
   const finite = scores.filter((s): s is number => s !== null);
+  const scoreSpan = fixedYRange([scores], [], 0);
   const opts: uPlot.Options = {
     width: Math.max(container.clientWidth, 200),
     height,
     scales: {
       x: { time: false },
       y: {
-        // Keep both threshold lines visible even when they lie outside the score range.
-        range: (_u, min, max) => {
-          const lo = Math.min(min, overlay.thresholds.warning_threshold);
-          const hi = Math.max(max, overlay.thresholds.anomaly_threshold);
-          const pad = (hi - lo || 1) * 0.08;
-          return [lo - pad, hi + pad];
+        // Covers all scores (not just the visible part, so zooming and moving keep the y axis)
+        // and both threshold lines, even when they lie outside the score range.
+        range: () => {
+          const { warning_threshold: w, anomaly_threshold: a } = overlay.thresholds;
+          return fixedYRange([scoreSpan], [w, a], 0.08);
         },
       },
     },
     axes: [{ ...AXIS }, { ...AXIS, size: 60 }],
-    cursor: { drag: { x: true, y: false } },
+    cursor: CURSOR,
     legend: { show: false },
     series: [
       { value: (_u, v) => (v == null ? "" : (timestamps?.[v] ?? String(v))) },

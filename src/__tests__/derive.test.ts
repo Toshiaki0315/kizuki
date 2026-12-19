@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_SELECTION,
   effectiveThresholds,
   evaluateResult,
   isStale,
@@ -75,11 +74,6 @@ describe("sliderRange", () => {
 });
 
 describe("defaults", () => {
-  it("pre-selects the methods checked in the GUI design", () => {
-    expect(DEFAULT_SELECTION).toContain("isolation_forest");
-    expect(DEFAULT_SELECTION).not.toContain("sgd_ocsvm");
-  });
-
   it("prefers the sample shown in the design, else the first one", () => {
     const s = (file_name: string): SampleFile => ({ path: `/s/${file_name}`, file_name, machine: "", kind: "" });
     expect(pickDefaultSample([s("A-1.csv"), s("CNCフライス盤-振動.csv")])?.file_name).toBe("CNCフライス盤-振動.csv");

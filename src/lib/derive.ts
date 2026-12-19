@@ -3,21 +3,6 @@ import { evaluate, type Evaluation } from "./thresholds";
 
 export type ThresholdOverrides = Record<string, Thresholds>;
 
-/** Methods checked by default, following docs/design/gui-mockup.jpg. */
-export const DEFAULT_SELECTION = [
-  "zscore",
-  "mad",
-  "ewma_residual",
-  "cusum",
-  "pca",
-  "mahalanobis",
-  "one_class_svm",
-  "isolation_forest",
-  "lof",
-  "gmm",
-  "mlp_autoencoder",
-];
-
 const DEFAULT_SAMPLE = "CNCフライス盤-振動.csv";
 
 export function pickDefaultSample(samples: ReadonlyArray<SampleFile>): SampleFile | undefined {

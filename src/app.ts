@@ -1,7 +1,6 @@
 import { api } from "./api";
 import { t, localized } from "./i18n";
 import {
-  DEFAULT_SELECTION,
   effectiveThresholds,
   evaluateResult,
   isStale,
@@ -11,6 +10,7 @@ import {
 } from "./lib/derive";
 import { formatNumber } from "./lib/format";
 import { groupMethods } from "./lib/groups";
+import { menuAction } from "./lib/menuActions";
 import { coerceParam, formatParam } from "./lib/params";
 import { labelSegments, mergeSegments } from "./lib/segments";
 import { createStore } from "./lib/store";
@@ -22,7 +22,7 @@ import { createScoreChart, createSignalChart, type ScoreChart, type ScoreOverlay
 import { clear, el } from "./ui/dom";
 import { buildGuideTab, buildMethodCard } from "./ui/guide";
 import { buildMatrixTable } from "./ui/matrix";
-import { methodListTitle, renderMethodList } from "./ui/methodList";
+import { buildMethodPicker } from "./ui/methodPicker";
 import { buildSetupPanel } from "./ui/setupGuide";
 import { buildSummaryTable } from "./ui/summary";
 
@@ -42,7 +42,6 @@ interface AppState {
   trainMode: TrainMode;
   /** x range shown in both charts; null = the whole series. */
   view: ViewRange | null;
-  selected: string[];
   results: Record<string, MethodResult>;
   params: Record<string, Record<string, unknown>>;
   active: string | null;
@@ -65,7 +64,6 @@ const store = createStore<AppState>({
   train: DEFAULT_TRAIN,
   trainMode: "default",
   view: null,
-  selected: DEFAULT_SELECTION,
   results: {},
   params: {},
   active: null,
@@ -82,13 +80,18 @@ const ratio = (s: AppState) => percentToRatio(s.train.end);
 const startRatio = (s: AppState) => startToRatio(s.train.start);
 const metasById = (s: AppState) => Object.fromEntries(s.methods.map((m) => [m.id, m]));
 
-/** Ran results of the selected methods, in sidebar order. */
+/** Method ids in display order (grouped by family). */
+const methodOrder = (s: AppState) => groupMethods(s.methods).flatMap((g) => g.items.map((m) => m.id));
+
+/** Results of the methods run so far, in display order. */
 function orderedResults(s: AppState): MethodResult[] {
-  return groupMethods(s.methods)
-    .flatMap((g) => g.items)
-    .filter((m) => s.selected.includes(m.id) && s.results[m.id])
-    .map((m) => s.results[m.id]);
+  return methodOrder(s)
+    .filter((id) => s.results[id])
+    .map((id) => s.results[id]);
 }
+
+/** Method shown first in the signal tab: Z-score, else the first one. */
+const defaultMethod = (methods: MethodMetadata[]) => methods.find((m) => m.id === "zscore")?.id ?? methods[0]?.id ?? null;
 
 function activeResult(s: AppState): MethodResultOk | null {
   const r = s.active ? s.results[s.active] : undefined;
@@ -126,6 +129,22 @@ function setTrain(edit: Partial<TrainPercents>): void {
   if (train.start !== s.train.start || train.end !== s.train.end) store.set({ train, trainMode: "manual" });
 }
 
+async function openCsv(): Promise<void> {
+  const s = store.get();
+  if (s.busy || !s.python?.ready) return;
+  const path = await api.pickCsv().catch((e) => {
+    store.set({ error: String(e) });
+    return null;
+  });
+  if (path) await loadCsv(path);
+}
+
+function onMenu(id: unknown): void {
+  const action = menuAction(id);
+  if (action?.kind === "open") void openCsv();
+  else if (action?.kind === "export") void exportReport(action.report);
+}
+
 function setView(view: ViewRange | null): void {
   if (!sameView(view, store.get().view)) store.set({ view });
 }
@@ -151,16 +170,19 @@ async function runCompare(ids: string[]): Promise<void> {
     const cur = store.get();
     const results = { ...cur.results, ...Object.fromEntries(out.results.map((r) => [r.method_id, r])) };
     const overrides = Object.fromEntries(Object.entries(cur.overrides).filter(([id]) => !ids.includes(id)));
-    const firstOk = out.results.find((r) => r.status === "ok")?.method_id ?? null;
-    const active = cur.active && results[cur.active]?.status === "ok" ? cur.active : firstOk;
-    store.set({ results, overrides, active });
+    store.set({ results, overrides, active: cur.active ?? ids[0] });
   });
 }
 
-function compareAll(): Promise<void> {
-  const s = store.get();
-  const order = groupMethods(s.methods).flatMap((g) => g.items.map((m) => m.id));
-  return runCompare(order.filter((id) => s.selected.includes(id)));
+/** Comparison matrix: run every method on the same data and training range. */
+function runAll(): Promise<void> {
+  return runCompare(methodOrder(store.get()));
+}
+
+/** Signal tab: run the chosen method. */
+function runActive(): Promise<void> {
+  const { active } = store.get();
+  return active ? runCompare([active]) : Promise.resolve();
 }
 
 function setThreshold(id: string, which: keyof Thresholds, value: number): void {
@@ -233,8 +255,8 @@ const ui = {
   sampleSelect: el("select", { class: "sample-select" }),
   sampleMeta: el("span", { class: "pill" }),
   openBtn: el("button", { class: "btn" }),
-  sourceTabs: el("div", { class: "segmented" }),
-  compareBtn: el("button", { class: "btn primary" }),
+  sourceLabel: el("label", { class: "muted small" }),
+  sourceSelect: el("select", { class: "source-select" }),
   exportMenu: el("details", { class: "export-menu" }),
   settingsBtn: el("button", { class: "btn", attrs: { disabled: "" } }),
   langJa: el("button", { class: "lang", text: "日本語" }),
@@ -253,8 +275,6 @@ const ui = {
   trainEndSlider: el("input", { class: "slider green", attrs: { type: "range", min: "0", max: "99", step: "1" } }),
   trainReason: el("div", { class: "muted small train-reason" }),
   trainReset: el("button", { class: "btn small" }),
-  methodsTitle: el("div", { class: "panel-title" }),
-  methodList: el("div", { class: "method-list" }),
   tabs: el("div", { class: "tabs" }),
   banner: el("div", { class: "banner hidden" }),
   infoBanner: el("div", { class: "banner info hidden" }),
@@ -284,14 +304,7 @@ const ui = {
 
 function buildLayout(): void {
   ui.sampleSelect.addEventListener("change", () => void loadCsv(ui.sampleSelect.value));
-  ui.openBtn.addEventListener("click", async () => {
-    const path = await api.pickCsv().catch((e) => {
-      store.set({ error: String(e) });
-      return null;
-    });
-    if (path) await loadCsv(path);
-  });
-  ui.compareBtn.addEventListener("click", () => void compareAll());
+  ui.openBtn.addEventListener("click", () => void openCsv());
   ui.langJa.addEventListener("click", () => store.set({ locale: "ja" }));
   ui.langEn.addEventListener("click", () => store.set({ locale: "en" }));
   const value = (ev: Event) => Number((ev.target as HTMLInputElement).value);
@@ -317,7 +330,7 @@ function buildLayout(): void {
         el("div", { class: "spacer" }),
         el("div", { class: "lang-toggle" }, [ui.langJa, ui.langEn]),
       ]),
-      el("div", { class: "row" }, [ui.sourceTabs, el("div", { class: "spacer" }), ui.compareBtn, ui.exportMenu, ui.settingsBtn]),
+      el("div", { class: "row" }, [el("div", { class: "source-box" }, [ui.sourceLabel, ui.sourceSelect]), el("div", { class: "spacer" }), ui.exportMenu, ui.settingsBtn]),
     ]),
   ]);
 
@@ -335,7 +348,6 @@ function buildLayout(): void {
       ui.trainReason,
       ui.trainReset,
     ]),
-    el("div", { class: "card methods-card" }, [ui.methodsTitle, ui.methodList]),
   ]);
 
   ui.signalTab.append(
@@ -394,18 +406,20 @@ function renderHeader(s: AppState): void {
   ui.sampleMeta.textContent = s.series ? `${t(L, "rows", { n: s.series.n_samples.toLocaleString("en-US") })} · ${t(L, "unsupervisedData")}` : "";
   ui.openBtn.textContent = t(L, "openFile");
   if (changed("sources", [L])) {
-    clear(ui.sourceTabs);
-    ui.sourceTabs.append(
-      el("button", { class: "seg active", text: `✓ ${t(L, "sourceCsv")}` }),
-      el("button", { class: "seg", text: t(L, "sourceDb"), title: t(L, "comingSoon"), attrs: { disabled: "" } }),
-      el("button", { class: "seg", text: t(L, "sourceRealtime"), title: t(L, "comingSoon"), attrs: { disabled: "" } }),
+    // Only CSV works for now; the database and real-time sources are listed but not selectable yet.
+    ui.sourceLabel.textContent = t(L, "sourceLabel");
+    clear(ui.sourceSelect);
+    ui.sourceSelect.append(
+      el("option", { text: t(L, "sourceCsv"), attrs: { value: "csv", selected: "" } }),
+      el("option", { text: `${t(L, "sourceDb")} — ${t(L, "comingSoon")}`, attrs: { value: "db", disabled: "" } }),
+      el("option", { text: `${t(L, "sourceRealtime")} — ${t(L, "comingSoon")}`, attrs: { value: "realtime", disabled: "" } }),
     );
+    ui.sourceSelect.value = "csv";
   }
-  ui.compareBtn.textContent = t(L, "compareAll");
-  ui.compareBtn.disabled = !!s.busy || !s.csvPath || s.selected.length === 0;
   const canExport = !s.busy && !!s.series && orderedResults(s).length > 0;
   ui.exportMenu.classList.toggle("disabled", !canExport);
   if (!canExport) ui.exportMenu.open = false;
+  if (changed("exportMenuEnabled", [canExport])) void api.setExportMenuEnabled(canExport).catch(() => undefined);
   if (changed("exportMenu", [L])) {
     clear(ui.exportMenu);
     const item = (kind: ReportKind, key: "exportSummary" | "exportPoints" | "exportHtml") =>
@@ -434,19 +448,6 @@ function renderSidebar(s: AppState): void {
   const L = s.locale;
   ui.sidebarTitle.textContent = t(L, "sidebarTitle");
   renderTrainCard(s);
-  ui.methodsTitle.textContent = methodListTitle(s.methods.length, L);
-  if (changed("methodList", [s.methods, s.selected, s.active, L])) {
-    renderMethodList(
-      ui.methodList,
-      { methods: s.methods, selected: s.selected, active: s.active, locale: L },
-      {
-        onToggle: (id, checked) => {
-          const sel = store.get().selected.filter((x) => x !== id);
-          store.set({ selected: checked ? [...sel, id] : sel });
-        },
-      },
-    );
-  }
 }
 
 const MODE_KEY = { auto: "trainModeAuto", default: "trainModeDefault", manual: "trainModeManual" } as const;
@@ -585,15 +586,15 @@ function renderSignal(s: AppState): void {
 
 function renderScore(s: AppState, r: MethodResultOk | null): void {
   const L = s.locale;
-  if (changed("scoreHeader", [s.results, s.selected, s.active, L])) {
+  if (changed("scoreHeader", [s.results, s.methods, s.active, s.busy, s.csvPath, L])) {
     clear(ui.scoreHeader);
-    const ok = orderedResults(s).filter((x): x is MethodResultOk => x.status === "ok");
-    const select = el("select", { class: "method-select", on: { change: (ev) => store.set({ active: (ev.target as HTMLSelectElement).value }) } });
-    for (const x of ok) select.append(el("option", { text: localized(metasById(s)[x.method_id]?.name ?? x.name, L), attrs: { value: x.method_id } }));
-    if (s.active) select.value = s.active;
-    ui.scoreHeader.append(el("h3", { class: "chart-title", text: t(L, "scoreTitle") }), ok.length ? select : el("span"));
+    const picker = buildMethodPicker(
+      { methods: s.methods, results: s.results, active: s.active, locale: L, busy: !!s.busy, canRun: !!s.csvPath },
+      { onChoose: (id) => store.set({ active: id }), onRun: () => void runActive() },
+    );
+    ui.scoreHeader.append(el("h3", { class: "chart-title", text: t(L, "scoreTitle") }), picker);
   }
-  const stale = orderedResults(s).some((x) => isStale(x, ratio(s), startRatio(s)));
+  const stale = !!r && isStale(r, ratio(s), startRatio(s));
   ui.stale.classList.toggle("hidden", !stale);
   ui.stale.textContent = t(L, "staleNotice");
 
@@ -604,11 +605,14 @@ function renderScore(s: AppState, r: MethodResultOk | null): void {
     scoreOverlay.warningLabel = (v) => t(L, "warningLine", { v });
     scoreOverlay.anomalyLabel = (v) => t(L, "anomalyLine", { v });
   }
-  if (changed("scoreChart", [r, L])) {
+  const failed = s.active ? s.results[s.active] : undefined;
+  const failure = failed?.status === "error" ? failed.error : null;
+  if (changed("scoreChart", [r, failure, L])) {
     scoreChart?.destroy();
     scoreChart = null;
     clear(ui.scoreChart);
     if (r) scoreChart = createScoreChart(ui.scoreChart, r.scores, s.series?.timestamps ?? null, scoreOverlay, viewSync);
+    else if (failure) ui.scoreChart.append(el("div", { class: "placeholder error-cell", text: `${t(L, "statusError")}: ${failure}` }));
     else ui.scoreChart.append(el("div", { class: "placeholder", text: t(L, "scorePlaceholder") }));
   } else if (scoreChart && changed("scoreThr", [scoreOverlay.thresholds])) {
     scoreChart.redraw();
@@ -714,7 +718,7 @@ function renderBottom(s: AppState): void {
       ui.guidePanel.append(el("div", { class: "panel-title", text: `📄 ${t(L, "guideTitle", { name: localized(m.name, L) })}` }), buildMethodCard(m, L));
     }
   }
-  if (changed("summary", [s.results, s.selected, s.overrides, s.active, s.methods, L])) {
+  if (changed("summary", [s.results, s.overrides, s.active, s.methods, L])) {
     clear(ui.summaryPanel);
     const results = orderedResults(s);
     const header = el("div", { class: "panel-head" }, [
@@ -733,13 +737,25 @@ function renderBottom(s: AppState): void {
 }
 
 function renderMatrix(s: AppState): void {
-  if (s.tab !== "matrix" || !changed("matrix", [s.results, s.selected, s.overrides, s.active, s.methods, s.locale, s.train])) return;
+  const deps = [s.results, s.overrides, s.active, s.methods, s.locale, s.train, s.busy, s.csvPath];
+  if (s.tab !== "matrix" || !changed("matrix", deps)) return;
   const L = s.locale;
   const results = orderedResults(s);
+  const runAllBtn = el("button", {
+    class: "btn primary",
+    text: `▶ ${t(L, "runAll", { n: s.methods.length })}`,
+    on: { click: () => void runAll() },
+  });
+  runAllBtn.disabled = !!s.busy || !s.csvPath || s.methods.length === 0;
+  const exportBtn = el("button", { class: "btn", text: t(L, "exportHtmlButton"), on: { click: () => void exportReport("html") } });
+  exportBtn.disabled = !!s.busy || results.length === 0;
   clear(ui.matrixTab);
   ui.matrixTab.append(
     el("div", { class: "card" }, [
-      el("div", { class: "panel-title", text: t(L, "matrixTitle") }),
+      el("div", { class: "panel-head" }, [
+        el("div", { class: "panel-title", text: t(L, "matrixTitle") }),
+        el("div", { class: "row" }, [runAllBtn, exportBtn]),
+      ]),
       results.length
         ? buildMatrixTable({
             results,
@@ -751,7 +767,7 @@ function renderMatrix(s: AppState): void {
             locale: L,
             onSelect: (id) => store.set({ active: id, tab: "signal" }),
           })
-        : el("p", { class: "muted", text: t(L, "noResults") }),
+        : el("p", { class: "muted", text: t(L, "matrixEmpty") }),
     ]),
   );
 }
@@ -790,6 +806,7 @@ async function boot(): Promise<void> {
 
 export async function startApp(): Promise<void> {
   buildLayout();
+  void api.onMenu(onMenu).catch(() => undefined);
   store.subscribe(render);
   render(store.get());
   await boot();
@@ -798,7 +815,7 @@ export async function startApp(): Promise<void> {
 async function loadInitialData(): Promise<void> {
   await withBusy(t(store.get().locale, "loadingData"), async () => {
     const [samples, methods] = await Promise.all([api.listSamples(), api.listMethods()]);
-    store.set({ samples, methods });
+    store.set({ samples, methods, active: store.get().active ?? defaultMethod(methods) });
   });
   const first = pickDefaultSample(store.get().samples);
   if (first) await loadCsv(first.path);

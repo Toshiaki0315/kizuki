@@ -29,6 +29,12 @@ function wheel(init: { deltaX?: number; deltaY?: number; ctrlKey?: boolean; offs
   return e;
 }
 
+function mouse(type: string, clientX: number): Event {
+  const e = new Event(type, { cancelable: true });
+  Object.assign(e, { clientX, button: 0 });
+  return e;
+}
+
 function shared(initial: ViewRange | null = null) {
   const reported: Array<ViewRange | null> = [];
   let view = initial;
@@ -61,18 +67,32 @@ describe("linkView", () => {
     expect(reported).toEqual([]);
   });
 
-  it("zooms around the pointer on pinch or ⌘+scroll and pans on horizontal swipes", () => {
-    const { sync, reported } = shared();
+  it("ignores the wheel, pinch and ⌘+scroll: zooming is done with the buttons", () => {
+    const { sync, reported } = shared({ min: 200, max: 400 });
     const chart = fakeChart(linkView(1001, sync));
     chart.over.dispatchEvent(wheel({ deltaY: -10, ctrlKey: true, offsetX: 100 }));
-    expect(reported).toHaveLength(1);
-    const zoomed = reported[0] as ViewRange;
-    expect(zoomed.max - zoomed.min).toBeCloseTo(800);
-    expect(zoomed.min).toBeCloseTo(20); // the point under the pointer (x=100) stays put
     chart.over.dispatchEvent(wheel({ deltaX: 100 }));
-    const panned = reported[1] as ViewRange;
-    expect(panned.min).toBeGreaterThan(zoomed.min);
-    chart.over.dispatchEvent(wheel({ deltaY: 30 }));
+    expect(reported).toEqual([]);
+  });
+
+  it("moves the view by dragging with the mouse", () => {
+    const { sync, reported } = shared({ min: 200, max: 400 });
+    const chart = fakeChart(linkView(1001, sync));
+    chart.over.dispatchEvent(mouse("mousedown", 600));
+    window.dispatchEvent(mouse("mousemove", 500)); // 100 px left = 10% of the plot = 20 points later
+    expect(reported.at(-1)).toEqual({ min: 220, max: 420 });
+    window.dispatchEvent(mouse("mousemove", 800)); // measured from where the drag started
+    expect(reported.at(-1)).toEqual({ min: 160, max: 360 });
+    window.dispatchEvent(mouse("mouseup", 800));
+    window.dispatchEvent(mouse("mousemove", 0));
     expect(reported).toHaveLength(2);
+  });
+
+  it("does not drag when the whole series is shown", () => {
+    const { sync, reported } = shared();
+    const chart = fakeChart(linkView(1001, sync));
+    chart.over.dispatchEvent(mouse("mousedown", 600));
+    window.dispatchEvent(mouse("mousemove", 500));
+    expect(reported).toEqual([]);
   });
 });

@@ -8,7 +8,7 @@ use std::path::Path;
 use python_bridge::{compare_args, BridgeConfig, Locations, PythonStatus};
 use samples::SampleFile;
 use serde_json::Value;
-use tauri::{Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 /// Window title: only the app name and its version (from `tauri.conf.json`).
 fn window_title(version: &str) -> String {
@@ -87,11 +87,21 @@ fn save_report(path: String, contents: String) -> Result<(), String> {
     report::save_report(Path::new(&path), &contents)
 }
 
+#[tauri::command]
+fn set_export_menu_enabled(app: AppHandle, enabled: bool) -> Result<(), String> {
+    menu::set_export_enabled(&app, enabled).map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .menu(menu::build)
+        .on_menu_event(|app, event| {
+            if let Some(action) = menu::action_for_id(event.id().as_ref()) {
+                let _ = app.emit(menu::MENU_EVENT, action);
+            }
+        })
         .setup(|app| {
             let paths = app.path();
             app.manage(Locations::from_env(
@@ -111,7 +121,8 @@ pub fn run() {
             list_samples,
             load_series,
             compare,
-            save_report
+            save_report,
+            set_export_menu_enabled
         ])
         .run(tauri::generate_context!())
         .expect("error while running Kizuki");

@@ -1,15 +1,26 @@
 //! Japanese macOS menu bar (Tauri's default menu has English labels).
 //!
-//! Same structure as Tauri's default menu, with the wording macOS uses in Japanese apps.
+//! Same structure as Tauri's default menu, with the wording macOS uses in Japanese apps,
+//! plus the app's own File items (open a CSV, export reports), which are sent to the page.
 
 use tauri::menu::{
-    AboutMetadata, Menu, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID,
+    AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID,
 };
 use tauri::{AppHandle, Runtime};
 
-/// Standard menu items, all handled by macOS itself.
+/// Event the page listens to; its payload is the action id (e.g. "open-csv").
+pub const MENU_EVENT: &str = "menu";
+
+/// Report exports: only enabled once there are results to export.
+pub const EXPORT_ITEMS: [Item; 3] = [Item::ExportHtml, Item::ExportSummary, Item::ExportPoints];
+
+/// Menu items: the app's own actions first, then standard items handled by macOS itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Item {
+    OpenCsv,
+    ExportHtml,
+    ExportSummary,
+    ExportPoints,
     About,
     Services,
     Hide,
@@ -27,6 +38,45 @@ pub enum Item {
     Minimize,
     Maximize,
     Separator,
+}
+
+impl Item {
+    /// Id of an app action (also the menu item id); None for items macOS handles.
+    pub fn action(self) -> Option<&'static str> {
+        match self {
+            Item::OpenCsv => Some("open-csv"),
+            Item::ExportHtml => Some("export-html"),
+            Item::ExportSummary => Some("export-summary"),
+            Item::ExportPoints => Some("export-points"),
+            _ => None,
+        }
+    }
+
+    pub fn initially_enabled(self) -> bool {
+        !EXPORT_ITEMS.contains(&self)
+    }
+
+    fn accelerator(self) -> Option<&'static str> {
+        match self {
+            Item::OpenCsv => Some("CmdOrCtrl+O"),
+            _ => None,
+        }
+    }
+}
+
+const ACTIONS: [Item; 4] = [
+    Item::OpenCsv,
+    Item::ExportHtml,
+    Item::ExportSummary,
+    Item::ExportPoints,
+];
+
+/// The action for a clicked menu item id, if it is one of the app's own.
+pub fn action_for_id(id: &str) -> Option<&'static str> {
+    ACTIONS
+        .iter()
+        .filter_map(|i| i.action())
+        .find(|action| *action == id)
 }
 
 /// Window and Help menus are registered with macOS, which then adds its own items.
@@ -62,7 +112,19 @@ pub fn layout(app_name: &str) -> Vec<Section> {
                 About, Separator, Services, Separator, Hide, HideOthers, ShowAll, Separator, Quit,
             ],
         ),
-        section("ファイル", Role::Normal, &[CloseWindow]),
+        section(
+            "ファイル",
+            Role::Normal,
+            &[
+                OpenCsv,
+                Separator,
+                ExportHtml,
+                ExportSummary,
+                ExportPoints,
+                Separator,
+                CloseWindow,
+            ],
+        ),
         section(
             "編集",
             Role::Normal,
@@ -83,6 +145,10 @@ pub fn label(item: Item, app_name: &str) -> Option<String> {
         Item::About => return Some(format!("{app_name} について")),
         Item::Hide => return Some(format!("{app_name} を非表示")),
         Item::Quit => return Some(format!("{app_name} を終了")),
+        Item::OpenCsv => "CSVを開く…",
+        Item::ExportHtml => "HTMLレポートを出力…",
+        Item::ExportSummary => "サマリーCSVを出力…",
+        Item::ExportPoints => "時系列CSVを出力…",
         Item::Services => "サービス",
         Item::HideOthers => "ほかを非表示",
         Item::ShowAll => "すべてを表示",
@@ -101,6 +167,20 @@ pub fn label(item: Item, app_name: &str) -> Option<String> {
     Some(text.to_string())
 }
 
+fn append<R: Runtime>(
+    app: &AppHandle<R>,
+    submenu: &Submenu<R>,
+    item: Item,
+    name: &str,
+) -> tauri::Result<()> {
+    if let Some(id) = item.action() {
+        let text = label(item, name).unwrap_or_default();
+        let entry = MenuItem::with_id(app, id, text, item.initially_enabled(), item.accelerator())?;
+        return submenu.append(&entry);
+    }
+    submenu.append(&predefined(app, item, name)?)
+}
+
 fn predefined<R: Runtime>(
     app: &AppHandle<R>,
     item: Item,
@@ -109,6 +189,9 @@ fn predefined<R: Runtime>(
     let text = label(item, name);
     let t = text.as_deref();
     match item {
+        Item::OpenCsv | Item::ExportHtml | Item::ExportSummary | Item::ExportPoints => {
+            unreachable!("app actions are plain menu items")
+        }
         Item::About => {
             let about = AboutMetadata {
                 name: Some(name.to_string()),
@@ -147,11 +230,29 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             Role::Help => Submenu::with_id(app, HELP_SUBMENU_ID, &section.title, true)?,
         };
         for item in section.items {
-            submenu.append(&predefined(app, item, &name)?)?;
+            append(app, &submenu, item, &name)?;
         }
         menu.append(&submenu)?;
     }
     Ok(menu)
+}
+
+/// Enable or disable the report export items (the page calls this when results come and go).
+pub fn set_export_enabled<R: Runtime>(app: &AppHandle<R>, enabled: bool) -> tauri::Result<()> {
+    let Some(menu) = app.menu() else {
+        return Ok(());
+    };
+    for entry in menu.items()? {
+        let Some(submenu) = entry.as_submenu() else {
+            continue;
+        };
+        for id in EXPORT_ITEMS.iter().filter_map(|i| i.action()) {
+            if let Some(item) = submenu.get(id).and_then(|k| k.as_menuitem().cloned()) {
+                item.set_enabled(enabled)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -214,7 +315,11 @@ mod tests {
         for section in layout("Kizuki") {
             for item in section.items {
                 if let Some(text) = label(item, "Kizuki") {
-                    let rest = text.replace("Kizuki", "");
+                    // The app name and file-format acronyms stay in Latin letters.
+                    let rest = text
+                        .replace("Kizuki", "")
+                        .replace("CSV", "")
+                        .replace("HTML", "");
                     assert!(!rest.chars().any(|c| c.is_ascii_alphabetic()), "{text}");
                 }
             }
@@ -227,6 +332,45 @@ mod tests {
         let roles: Vec<_> = sections.iter().map(|s| s.role).collect();
         assert_eq!(roles[4], Role::Window);
         assert_eq!(roles[5], Role::Help);
+    }
+
+    #[test]
+    fn file_menu_opens_csv_and_exports_reports() {
+        let file = &layout("Kizuki")[1];
+        let labels: Vec<_> = file
+            .items
+            .iter()
+            .filter_map(|i| label(*i, "Kizuki"))
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "CSVを開く…",
+                "HTMLレポートを出力…",
+                "サマリーCSVを出力…",
+                "時系列CSVを出力…",
+                "ウインドウを閉じる"
+            ]
+        );
+    }
+
+    #[test]
+    fn app_actions_are_sent_to_the_page_by_id() {
+        assert_eq!(Item::OpenCsv.action(), Some("open-csv"));
+        assert_eq!(Item::ExportHtml.action(), Some("export-html"));
+        assert_eq!(Item::ExportSummary.action(), Some("export-summary"));
+        assert_eq!(Item::ExportPoints.action(), Some("export-points"));
+        assert_eq!(Item::Copy.action(), None);
+        assert_eq!(action_for_id("export-points"), Some("export-points"));
+        assert_eq!(action_for_id("something-else"), None);
+    }
+
+    #[test]
+    fn exports_start_disabled_until_there_are_results() {
+        assert!(Item::OpenCsv.initially_enabled());
+        for item in EXPORT_ITEMS {
+            assert!(!item.initially_enabled());
+        }
     }
 
     #[test]

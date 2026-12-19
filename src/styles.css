@@ -139,7 +139,22 @@ body {
   cursor: pointer;
 }
 
-.segmented,
+.source-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.source-select {
+  min-width: 260px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+}
+
 .lang-toggle,
 .tabs {
   display: flex;
@@ -148,7 +163,6 @@ body {
   border-radius: 6px;
 }
 
-.seg,
 .lang,
 .tab {
   padding: 6px 14px;
@@ -160,18 +174,11 @@ body {
   cursor: pointer;
 }
 
-.seg:last-child,
 .lang:last-child,
 .tab:last-child {
   border-right: none;
 }
 
-.seg:disabled {
-  color: var(--muted);
-  cursor: default;
-}
-
-.seg.active,
 .lang.active,
 .tab.active {
   background: var(--panel-2);
@@ -324,34 +331,17 @@ body {
   accent-color: var(--red);
 }
 
-.group-title {
-  margin: 10px 0 4px;
-  color: var(--muted);
-  font-weight: 600;
-}
-
-.method-item {
+.method-picker {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 2px 4px;
-  border-radius: 4px;
-  cursor: pointer;
 }
 
-.method-item.active {
-  background: rgba(47, 124, 246, 0.15);
-}
-
-.active-mark {
-  color: var(--muted);
-}
-
-.selected-count {
-  margin-top: 12px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
-  color: var(--muted);
+.method-picker .method-select {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-2);
 }
 
 /* --- charts --- */
@@ -668,12 +658,6 @@ body {
   font: 12px/1.5 ui-monospace, Menlo, monospace;
   word-break: break-all;
   user-select: all;
-}
-
-.method-empty {
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.6;
 }
 
 .busy {

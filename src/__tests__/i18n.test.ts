@@ -19,8 +19,8 @@ describe("i18n dictionaries", () => {
 
 describe("t", () => {
   it("looks up the locale and fills {placeholders}", () => {
-    expect(t("ja", "selectedCount", { total: 20, n: 9 })).toBe("20手法中 9手法 選択中");
-    expect(t("en", "selectedCount", { total: 20, n: 9 })).toBe("9 of 20 methods selected");
+    expect(t("ja", "runAll", { n: 20 })).toBe("すべての手法を実行 (20手法)");
+    expect(t("en", "runAll", { n: 20 })).toBe("Run all methods (20)");
   });
 
   it("picks localized metadata text", () => {
