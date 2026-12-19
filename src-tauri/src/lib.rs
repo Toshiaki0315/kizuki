@@ -1,3 +1,4 @@
+mod menu;
 mod python_bridge;
 mod report;
 mod samples;
@@ -8,6 +9,11 @@ use python_bridge::{compare_args, BridgeConfig, Locations, PythonStatus};
 use samples::SampleFile;
 use serde_json::Value;
 use tauri::{Manager, State};
+
+/// Window title: only the app name and its version (from `tauri.conf.json`).
+fn window_title(version: &str) -> String {
+    format!("Kizuki v{version}")
+}
 
 #[tauri::command]
 fn health_check() -> &'static str {
@@ -84,6 +90,7 @@ fn save_report(path: String, contents: String) -> Result<(), String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .menu(menu::build)
         .setup(|app| {
             let paths = app.path();
             app.manage(Locations::from_env(
@@ -91,6 +98,9 @@ pub fn run() {
                 paths.app_data_dir().ok(),
                 paths.app_cache_dir().ok(),
             ));
+            if let Some(window) = app.get_webview_window("main") {
+                window.set_title(&window_title(&app.package_info().version.to_string()))?;
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -109,6 +119,11 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn window_title_is_app_name_and_version() {
+        assert_eq!(window_title("0.1.0"), "Kizuki v0.1.0");
+    }
 
     #[test]
     fn health_check_reports_ready() {

@@ -60,31 +60,6 @@ body {
   background: var(--panel);
 }
 
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 300px;
-  padding: 16px 20px;
-  border-right: 1px solid var(--border);
-}
-
-.logo {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 10px;
-  background: #1f3a5f;
-  color: #9ec5e8;
-  font-size: 26px;
-}
-
-.brand-title {
-  margin: 0;
-  font-size: 22px;
-}
-
 .topbar-main {
   display: flex;
   flex: 1;

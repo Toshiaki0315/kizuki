@@ -191,7 +191,6 @@ async function exportReport(kind: ReportKind): Promise<void> {
 const root = document.getElementById("app") as HTMLElement;
 
 const ui = {
-  title: el("h1", { class: "brand-title" }),
   sampleSelect: el("select", { class: "sample-select" }),
   sampleMeta: el("span", { class: "pill" }),
   openBtn: el("button", { class: "btn" }),
@@ -246,7 +245,6 @@ function buildLayout(): void {
   ui.trainNumber.addEventListener("change", onTrain);
 
   const header = el("header", { class: "topbar" }, [
-    el("div", { class: "brand" }, [el("div", { class: "logo", text: "∿" }), ui.title]),
     el("div", { class: "topbar-main" }, [
       el("div", { class: "row" }, [
         el("div", { class: "sample-box" }, [ui.sampleSelect, ui.sampleMeta]),
@@ -311,8 +309,6 @@ function changed(key: string, deps: unknown[]): boolean {
 
 function renderHeader(s: AppState): void {
   const L = s.locale;
-  document.title = `Kizuki (気づき) - ${t(L, "windowTitle")}`;
-  ui.title.textContent = t(L, "appTitle");
   if (changed("samples", [s.samples, s.csvPath, L])) {
     clear(ui.sampleSelect);
     const inList = s.samples.some((x) => x.path === s.csvPath);

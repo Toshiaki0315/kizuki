@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Kizuki (気づき) - 工場機器 予兆検知・異常検知 PoC & 教育ツール v0.1.0",
+        "title": "Kizuki",
         "width": 1440,
         "height": 900,
         "minWidth": 1100,
