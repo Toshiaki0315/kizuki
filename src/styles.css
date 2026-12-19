@@ -646,6 +646,12 @@ body {
   user-select: all;
 }
 
+.method-empty {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
 .busy {
   position: fixed;
   right: 24px;

@@ -14,9 +14,17 @@ export interface MethodListHandlers {
   onToggle(id: string, checked: boolean): void;
 }
 
+export function methodListTitle(count: number, locale: Locale): string {
+  return `☷ ${count ? t(locale, "methodsTitle", { n: count }) : t(locale, "methodsTitleEmpty")}`;
+}
+
 export function renderMethodList(root: HTMLElement, state: MethodListState, handlers: MethodListHandlers): void {
   const { methods, selected, active, locale } = state;
   clear(root);
+  if (methods.length === 0) {
+    root.append(el("div", { class: "method-empty", text: t(locale, "methodsEmpty") }));
+    return;
+  }
   for (const group of groupMethods(methods)) {
     root.append(el("div", { class: "group-title", text: localized(group.label, locale) }));
     for (const m of group.items) {
@@ -34,6 +42,6 @@ export function renderMethodList(root: HTMLElement, state: MethodListState, hand
     }
   }
   root.append(
-    el("div", { class: "selected-count", text: t(locale, "selectedCount", { total: methods.length, n: selected.length }) }),
+    el("div", { class: "selected-count", text: t(locale, "selectedCount", { total: methods.length, n: methods.filter((m) => selected.includes(m.id)).length }) }),
   );
 }

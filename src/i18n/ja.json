@@ -112,5 +112,7 @@
   "copy": "コピー",
   "copied": "コピーしました",
   "checkAgain": "再確認",
-  "checkingPython": "Python 環境を確認中..."
+  "checkingPython": "Python 環境を確認中...",
+  "methodsTitleEmpty": "教師なし検知手法",
+  "methodsEmpty": "Python 環境の準備ができると、ここに手法の一覧が表示されます。"
 }

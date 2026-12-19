@@ -21,7 +21,7 @@ import { createScoreChart, createSignalChart, type ScoreChart, type ScoreOverlay
 import { clear, el } from "./ui/dom";
 import { buildGuideTab, buildMethodCard } from "./ui/guide";
 import { buildMatrixTable } from "./ui/matrix";
-import { renderMethodList } from "./ui/methodList";
+import { methodListTitle, renderMethodList } from "./ui/methodList";
 import { buildSetupPanel } from "./ui/setupGuide";
 import { buildSummaryTable } from "./ui/summary";
 
@@ -374,7 +374,7 @@ function renderSidebar(s: AppState): void {
   ui.trainNote.textContent = t(L, "trainRangeNote");
   ui.trainSlider.value = String(s.trainPercent);
   if (document.activeElement !== ui.trainNumber) ui.trainNumber.value = String(s.trainPercent);
-  ui.methodsTitle.textContent = `☷ ${t(L, "methodsTitle", { n: s.methods.length })}`;
+  ui.methodsTitle.textContent = methodListTitle(s.methods.length, L);
   if (changed("methodList", [s.methods, s.selected, s.active, L])) {
     renderMethodList(
       ui.methodList,

@@ -112,5 +112,7 @@
   "copy": "Copy",
   "copied": "Copied",
   "checkAgain": "Check again",
-  "checkingPython": "Checking the Python environment..."
+  "checkingPython": "Checking the Python environment...",
+  "methodsTitleEmpty": "Unsupervised methods",
+  "methodsEmpty": "Methods appear here once the Python environment is ready."
 }
