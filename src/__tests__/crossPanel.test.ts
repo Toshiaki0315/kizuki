@@ -17,13 +17,16 @@ const report: CrossReport = {
   rows: [
     {
       methodId: "zscore",
-      cells: [{ autoF1: 0.9, bestF1: 0.95, transferF1: 0.9, heldOutF1: 0.85 }, { autoF1: 0.8, bestF1: 0.9, transferF1: 0.7, heldOutF1: 0.75 }],
-      meanAuto: 0.85, minAuto: 0.8, spread: 0.1, meanBest: 0.925, meanTransfer: 0.8, meanHeldOut: 0.8, verdict: "stable",
+      cells: [
+        { autoF1: 0.9, bestF1: 0.95, transferF1: 0.9, heldOutF1: 0.85, heldOutRule: 1.2 },
+        { autoF1: 0.8, bestF1: 0.9, transferF1: 0.7, heldOutF1: 0.75, heldOutRule: 1.1 },
+      ],
+      meanAuto: 0.85, minAuto: 0.8, spread: 0.1, meanBest: 0.925, meanTransfer: 0.8, meanHeldOut: 0.8, rule: 1.25, verdict: "stable",
     },
     {
       methodId: "lof",
-      cells: [{ autoF1: 0.7, bestF1: 0.8, transferF1: 0.2, heldOutF1: 0.3 }, null],
-      meanAuto: 0.7, minAuto: 0.7, spread: 0, meanBest: 0.8, meanTransfer: 0.2, meanHeldOut: 0.3, verdict: null,
+      cells: [{ autoF1: 0.7, bestF1: 0.8, transferF1: 0.2, heldOutF1: 0.3, heldOutRule: null }, null],
+      meanAuto: 0.7, minAuto: 0.7, spread: 0, meanBest: 0.8, meanTransfer: 0.2, meanHeldOut: 0.3, rule: null, verdict: null,
     },
   ],
   summary: { datasets: 2, meanAuto: 0.78, meanBest: 0.86, meanTransfer: 0.5, meanHeldOut: 0.55 },
@@ -41,6 +44,8 @@ function input(over: Partial<CrossPanelInput> = {}): CrossPanelInput {
     report: null,
     nameOf: (id) => ({ zscore: "Zスコア法", lof: "LOF" })[id] ?? id,
     added: [],
+    apply: null,
+    onApply: vi.fn(),
     onToggle: vi.fn(),
     onRun: vi.fn(),
     onAdd: vi.fn(),
@@ -110,9 +115,10 @@ describe("buildCrossPanel", () => {
     const head = [...panel.querySelectorAll("thead th")].map((th) => th.textContent);
     expect(head.slice(1, 3)).toEqual(["ファン-振動", "ポンプ-圧力"]);
     const rows = [...panel.querySelectorAll("tbody tr")].map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent));
-    expect(rows[0]).toEqual(["Zスコア法", "0.90", "0.80", "0.85", "0.80", "0.10", "安定", "0.93", "0.80", "0.80"]);
-    expect(rows[1]).toEqual(["LOF", "0.70", "—", "0.70", "0.70", "0.00", "—", "0.80", "0.20", "0.30"]);
-    expect(head.at(-1)).toBe("他のデータで決めた値");
+    expect(rows[0]).toEqual(["Zスコア法", "0.90", "0.80", "0.85", "0.80", "0.10", "安定", "0.93", "0.80", "0.80", "×1.25"]);
+    expect(rows[1]).toEqual(["LOF", "0.70", "—", "0.70", "0.70", "0.00", "—", "0.80", "0.20", "0.30", "—"]);
+    expect(head.at(-2)).toBe("他のデータで決めた値");
+    expect(head.at(-1)).toBe("決めた位置");
     const cell = panel.querySelector<HTMLTableCellElement>("tbody td.f1-hi");
     expect(cell?.textContent).toBe("0.90");
     expect(panel.querySelector("tbody td.f1-mid")?.textContent).toBe("0.70");
@@ -127,6 +133,29 @@ describe("buildCrossPanel", () => {
     expect(text).toContain("0.50");
     expect(text).toContain("0.78");
     expect(text).toContain("ロボ-電流");
+  });
+
+  it("applies the chosen positions to the open data's results", () => {
+    const onApply = vi.fn();
+    const panel = buildCrossPanel(input({ report, apply: { fileName: "ロボ-電流.csv", methods: 2, included: false }, onApply }));
+    const box = panel.querySelector(".cross-apply")!;
+    expect(box.textContent).toContain("ロボ-電流.csv");
+    const button = box.querySelector("button")!;
+    expect(button.textContent).toBe("開いているデータに適用");
+    button.click();
+    expect(onApply).toHaveBeenCalled();
+
+    // The open data is one of the datasets: say its own answers are not used.
+    const included = buildCrossPanel(input({ report, apply: { fileName: "ファン-振動(正解付き).csv", methods: 2, included: true } }));
+    expect(included.querySelector(".cross-apply")?.textContent).toContain("除いて");
+
+    // Nothing has run on the open data yet.
+    const none = buildCrossPanel(input({ report, apply: { fileName: "ロボ-電流.csv", methods: 0, included: false } }));
+    expect(none.querySelector<HTMLButtonElement>(".cross-apply button")!.disabled).toBe(true);
+    expect(none.querySelector(".cross-apply")?.textContent).toContain("実行すると");
+    expect(buildCrossPanel(input({ report, busy: true, apply: { fileName: "x.csv", methods: 2, included: false } })).querySelector<HTMLButtonElement>(".cross-apply button")!.disabled).toBe(true);
+    // Without open data there is nothing to apply to.
+    expect(buildCrossPanel(input({ report })).querySelector(".cross-apply")).toBeNull();
   });
 
   it("speaks English too", () => {

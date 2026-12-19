@@ -72,30 +72,51 @@ interface SuggestionBox {
   update(thr: Thresholds, suggestion: SuggestedThreshold | null | undefined): void;
 }
 
-/** "Best fit to the ground truth" with a button to use it, and a reminder that it is overfitted. */
-function suggestionBox(L: Locale, handlers: ThresholdPanelHandlers): SuggestionBox {
-  let current: SuggestedThreshold | null = null;
+interface Offer {
+  root: HTMLElement;
+  update(thr: Thresholds, which: keyof Thresholds, offer: { value: number; f1: number } | null | undefined): void;
+}
+
+/** One suggested value with a button to use it; the button says so once it is in use. */
+function offer(L: Locale, handlers: ThresholdPanelHandlers, line: (name: string, value: string, f1: string) => string, cls: string): Offer {
+  let current: { which: keyof Thresholds; value: number } | null = null;
   const text = el("span");
   const apply = el("button", {
     class: "btn small",
     on: { click: () => current && handlers.onThreshold(current.which, current.value) },
   });
   apply.disabled = true;
-  const root = el("div", { class: "small thr-suggest hidden" }, [
-    el("div", { class: "row" }, [text, apply]),
-    el("div", { class: "muted", text: t(L, "suggestOverfit") }),
-  ]);
+  const root = el("div", { class: `row ${cls}` }, [text, apply]);
+  return {
+    root,
+    update(thr, which, o) {
+      current = o ? { which, value: o.value } : null;
+      root.classList.toggle("hidden", !o);
+      if (!o) return;
+      const name = t(L, which === "warning_threshold" ? "suggestWarning" : "suggestAnomaly");
+      text.textContent = line(name, formatNumber(o.value), o.f1.toFixed(2));
+      const applied = Math.abs(thr[which] - o.value) <= 1e-9 * Math.max(1, Math.abs(o.value));
+      apply.disabled = applied;
+      apply.textContent = t(L, applied ? "suggestApplied" : "suggestApply");
+    },
+  };
+}
+
+/**
+ * "Best fit to the ground truth" by point-wise F1 and by period F1, each with a button to use it,
+ * and a reminder that both are overfitted.
+ */
+function suggestionBox(L: Locale, handlers: ThresholdPanelHandlers): SuggestionBox {
+  const point = offer(L, handlers, (name, value, f1) => t(L, "suggestThreshold", { name, value, f1 }), "thr-suggest-point");
+  const period = offer(L, handlers, (name, value, f1) => t(L, "suggestEventThreshold", { name, value, f1 }), "thr-suggest-event");
+  const root = el("div", { class: "small thr-suggest hidden" }, [point.root, period.root, el("div", { class: "muted", text: t(L, "suggestOverfit") })]);
   return {
     root,
     update(thr, suggestion) {
-      current = suggestion ?? null;
-      root.classList.toggle("hidden", !current);
-      if (!current) return;
-      const name = t(L, current.which === "warning_threshold" ? "suggestWarning" : "suggestAnomaly");
-      text.textContent = t(L, "suggestThreshold", { name, value: formatNumber(current.value), f1: current.f1.toFixed(2) });
-      const applied = Math.abs(thr[current.which] - current.value) <= 1e-9 * Math.max(1, Math.abs(current.value));
-      apply.disabled = applied;
-      apply.textContent = t(L, applied ? "suggestApplied" : "suggestApply");
+      root.classList.toggle("hidden", !suggestion);
+      if (!suggestion) return;
+      point.update(thr, suggestion.which, suggestion);
+      period.update(thr, suggestion.which, suggestion.byEvent);
     },
   };
 }

@@ -27,6 +27,8 @@ export interface DetectionScore {
   /** Normal points outside the training range, and how many of them were flagged. */
   normalPoints: number;
   falseAlarms: number;
+  /** False alarms as an operator hears them: each run of flagged normal points rings once. */
+  falseAlarmEvents: number;
   falseAlarmRate: number | null;
   truePositives: number;
   precision: number | null;
@@ -79,16 +81,21 @@ export function scoreDetection(labels: ReadonlyArray<Label>, gt: GroundTruth, tr
 
   let normalPoints = 0;
   let falseAlarms = 0;
+  let falseAlarmEvents = 0;
   let truePositives = 0;
   let positives = 0;
+  let ringing = false;
   for (let i = 0; i < n; i++) {
+    const alarm = evaluated(i) && !truth[i] && flagged(i);
+    if (alarm && !ringing) falseAlarmEvents += 1;
+    ringing = alarm;
     if (!evaluated(i)) continue;
     if (truth[i]) {
       positives += 1;
       if (flagged(i)) truePositives += 1;
     } else {
       normalPoints += 1;
-      if (flagged(i)) falseAlarms += 1;
+      if (alarm) falseAlarms += 1;
     }
   }
 
@@ -117,6 +124,7 @@ export function scoreDetection(labels: ReadonlyArray<Label>, gt: GroundTruth, tr
     meanDelay: delays.length ? delays.reduce((a, b) => a + b, 0) / delays.length : null,
     normalPoints,
     falseAlarms,
+    falseAlarmEvents,
     falseAlarmRate: ratio(falseAlarms, normalPoints),
     truePositives,
     precision,
@@ -146,7 +154,47 @@ export function bestF1Threshold(
   gt: GroundTruth,
   train: Span,
 ): ThresholdSuggestion | null {
+  const { points, positives } = evaluatedPoints(scores, truthMask(gt, scores.length), train);
+  if (positives === 0) return null;
+  return bestCut(points, (tp, fp) => (tp > 0 ? { f1: (2 * tp) / (tp + fp + positives), recall: tp / positives } : null));
+}
+
+/**
+ * Like `bestF1Threshold`, by period F1 (`scoreDetection`'s `eventF1`): a period counts as found
+ * when any of its points is flagged, false alarms still count point by point.
+ */
+export function bestEventF1Threshold(
+  scores: ReadonlyArray<number | null>,
+  gt: GroundTruth,
+  train: Span,
+): ThresholdSuggestion | null {
   const truth = truthMask(gt, scores.length);
+  const evaluated = (i: number) => i < train.start || i >= train.end;
+  const periods = spans(truth.map((t, i) => t && evaluated(i)));
+  if (periods.length === 0) return null;
+  // Each period is found once the threshold drops to its highest score.
+  const highest = periods.map((p) => highestScore(scores, p)).sort((a, b) => b - a);
+  const { points } = evaluatedPoints(scores, truth, train);
+  let found = 0;
+  return bestCut(points, (tp, fp, score) => {
+    while (found < highest.length && highest[found] >= score) found += 1;
+    if (found === 0) return null;
+    const recall = found / periods.length;
+    return { f1: harmonic(tp / (tp + fp), recall), recall };
+  });
+}
+
+function highestScore(scores: ReadonlyArray<number | null>, span: Span): number {
+  let high = -Infinity;
+  for (let i = span.start; i < span.end; i++) {
+    const s = scores[i];
+    if (s !== null && Number.isFinite(s) && s > high) high = s;
+  }
+  return high;
+}
+
+/** The scored points outside the training range, highest first, and the anomalous points there. */
+function evaluatedPoints(scores: ReadonlyArray<number | null>, truth: ReadonlyArray<boolean>, train: Span) {
   const points: Array<[number, boolean]> = [];
   let positives = 0;
   scores.forEach((score, i) => {
@@ -154,29 +202,31 @@ export function bestF1Threshold(
     if (truth[i]) positives += 1;
     if (score !== null && Number.isFinite(score)) points.push([score, truth[i]]);
   });
-  if (positives === 0 || points.length === 0) return null;
   points.sort((a, b) => b[0] - a[0]);
+  return { points, positives };
+}
 
+type Measure = (tp: number, fp: number, score: number) => { f1: number; recall: number } | null;
+
+/**
+ * Lower the threshold one distinct score at a time (every point with the same score is flagged
+ * together) and keep the best by `measure`; ties keep the higher threshold.
+ */
+function bestCut(points: ReadonlyArray<[number, boolean]>, measure: Measure): ThresholdSuggestion | null {
   let tp = 0;
   let fp = 0;
-  let best: { at: number; tp: number; fp: number; f1: number } | null = null;
+  let best: { at: number; precision: number; f1: number; recall: number } | null = null;
   for (let i = 0; i < points.length; i++) {
     if (points[i][1]) tp += 1;
     else fp += 1;
-    // Only between distinct scores: every point with the same score is flagged together.
     if (i + 1 < points.length && points[i + 1][0] === points[i][0]) continue;
-    const f1 = (2 * tp) / (tp + fp + positives);
-    if (tp > 0 && (!best || f1 > best.f1)) best = { at: i, tp, fp, f1 };
+    const m = measure(tp, fp, points[i][0]);
+    if (m && (!best || m.f1 > best.f1)) best = { at: i, precision: tp / (tp + fp), ...m };
   }
   if (!best) return null;
   const score = points[best.at][0];
   const below = points[best.at + 1]?.[0];
-  return {
-    threshold: below === undefined ? score : (score + below) / 2,
-    f1: best.f1,
-    precision: best.tp / (best.tp + best.fp),
-    recall: best.tp / positives,
-  };
+  return { threshold: below === undefined ? score : (score + below) / 2, f1: best.f1, precision: best.precision, recall: best.recall };
 }
 
 /** Milliseconds between two points, when both timestamps parse as dates. */

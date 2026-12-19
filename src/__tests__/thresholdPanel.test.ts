@@ -78,6 +78,28 @@ describe("buildThresholdPanel", () => {
     expect(apply.textContent).toBe("適用中");
   });
 
+  it("offers the threshold with the best period F1 too, with its own button", () => {
+    const h = handlers();
+    const panel = buildThresholdPanel({ result: ok("zscore"), methodName: "Zスコア法", locale: "ja" }, h);
+    const box = panel.root.querySelector(".thr-suggest") as HTMLElement;
+    const event = box.querySelector(".thr-suggest-event") as HTMLElement;
+    const thr = { warning_threshold: 2, anomaly_threshold: 3 };
+    panel.update(thr, { warning: 1, anomaly: 2 }, "評価", { which: "warning_threshold", value: 1.25, f1: 0.912 });
+    expect(event.classList.contains("hidden")).toBe(true);
+
+    const suggestion = { which: "warning_threshold" as const, value: 1.25, f1: 0.912, byEvent: { value: 2.5, f1: 0.98 } };
+    panel.update(thr, { warning: 1, anomaly: 2 }, "評価", suggestion);
+    expect(event.classList.contains("hidden")).toBe(false);
+    expect(event.textContent).toContain("区間 F1 で選ぶと: 予兆閾値 2.500 (区間 F1 0.98)");
+    const [point, period] = [...box.querySelectorAll("button")] as HTMLButtonElement[];
+    period.click();
+    expect(h.onThreshold).toHaveBeenCalledWith("warning_threshold", 2.5);
+
+    panel.update({ ...thr, warning_threshold: 2.5 }, { warning: 1, anomaly: 2 }, "評価", suggestion);
+    expect(period.textContent).toBe("適用中");
+    expect(point.textContent).toBe("この値にする");
+  });
+
   it("names the anomaly threshold in English when anomalies alone count", () => {
     const panel = buildThresholdPanel({ result: ok("zscore"), methodName: "Z-Score", locale: "en" }, handlers());
     panel.update({ warning_threshold: 2, anomaly_threshold: 3 }, { warning: 1, anomaly: 2 }, "x", { which: "anomaly_threshold", value: 3.5, f1: 1 });

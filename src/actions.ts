@@ -1,7 +1,7 @@
 import { api } from "./api";
 import { saveCrossExtra } from "./lib/prefs";
 import { t } from "./i18n";
-import { effectiveThresholds } from "./lib/derive";
+import { effectiveThresholds, type ThresholdOverrides } from "./lib/derive";
 import { datasetName, type DatasetRun } from "./lib/crossEval";
 import { applyEvent, startProgress, type Progress } from "./lib/progress";
 import { menuAction } from "./lib/menuActions";
@@ -28,6 +28,7 @@ import {
   startRatio,
   store,
   withBusy,
+  type AppState,
 } from "./state";
 import { confirmLeave, loadCsv, openProject, saveProject } from "./work";
 
@@ -230,17 +231,35 @@ export function runActive(): Promise<void> {
   return active ? runCompare([active]) : Promise.resolve();
 }
 
-export function setThreshold(id: string, which: keyof Thresholds, value: number): void {
-  const s = store.get();
+/** The overrides with one threshold of `id` set; null when `id` has no scores or `value` is not a number. */
+function withThreshold(s: AppState, overrides: ThresholdOverrides, id: string, which: keyof Thresholds, value: number): ThresholdOverrides | null {
   const r = s.results[id];
-  if (r?.status !== "ok" || !Number.isFinite(value)) return;
-  const cur = { ...effectiveThresholds(r, s.overrides), [which]: value };
+  if (r?.status !== "ok" || !Number.isFinite(value)) return null;
+  const cur = { ...effectiveThresholds(r, overrides), [which]: value };
   // Keep warning <= anomaly by moving the other threshold along.
   if (cur.warning_threshold > cur.anomaly_threshold) {
     if (which === "warning_threshold") cur.anomaly_threshold = value;
     else cur.warning_threshold = value;
   }
-  store.set({ overrides: { ...s.overrides, [id]: cur } });
+  return { ...overrides, [id]: cur };
+}
+
+export function setThreshold(id: string, which: keyof Thresholds, value: number): void {
+  const s = store.get();
+  const overrides = withThreshold(s, s.overrides, id, which, value);
+  if (overrides) store.set({ overrides });
+}
+
+/** Set one threshold of several methods at once (the positions chosen across datasets). */
+export function applyThresholds(values: Readonly<Record<string, number>>, which: keyof Thresholds): void {
+  const s = store.get();
+  let overrides = s.overrides;
+  let n = 0;
+  for (const [id, value] of Object.entries(values)) {
+    const next = withThreshold(s, overrides, id, which, value);
+    if (next) [overrides, n] = [next, n + 1];
+  }
+  store.set({ overrides, info: t(s.locale, "crossApplied", { n }) });
 }
 
 export function resetThresholds(id: string): void {

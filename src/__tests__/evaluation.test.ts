@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  bestEventF1Threshold,
   bestF1Threshold,
   durationMs,
   formatDelay,
@@ -99,6 +100,20 @@ describe("scoreDetection", () => {
     expect(two.eventF1).toBeCloseTo((2 * 0.5 * 0.5) / (0.5 + 0.5));
   });
 
+  it("counts false alarms as alarms too: each run of flags on normal points rings once", () => {
+    // Normal until 8: flags at 1-3 (one alarm of 3 points) and 5 (another); 8-9 are hits.
+    const s = scoreDetection(L("NAAANANNAA"), { kind: "onset", index: 8 }, noTrain, "anomaly");
+    expect(s.falseAlarms).toBe(4);
+    expect(s.falseAlarmEvents).toBe(2);
+    // A run that goes on into the anomaly is a late detection, not a false alarm to the end.
+    expect(scoreDetection(L("NNNAAA"), { kind: "onset", index: 4 }, noTrain, "anomaly").falseAlarmEvents).toBe(1);
+    // The training range is left out and splits runs.
+    expect(scoreDetection(L("AAAAAANNNN"), { kind: "onset", index: 9 }, { start: 2, end: 4 }, "anomaly").falseAlarmEvents).toBe(2);
+    // Warnings count when warnings are detections.
+    expect(scoreDetection(L("NWNWNNNN"), { kind: "onset", index: 7 }, noTrain, "warning").falseAlarmEvents).toBe(2);
+    expect(scoreDetection(L("NNNNNNAA"), { kind: "onset", index: 6 }, noTrain, "anomaly").falseAlarmEvents).toBe(0);
+  });
+
   it("has no period score without a period, and 0 when nothing is flagged", () => {
     expect(scoreDetection(L("NNAA"), { kind: "labels", labels: [0, 0, 0, 0] }, noTrain, "anomaly")).toMatchObject({ eventRecall: null, eventF1: null });
     expect(scoreDetection(L("NNNN"), { kind: "onset", index: 2 }, noTrain, "anomaly")).toMatchObject({ eventRecall: 0, eventF1: 0 });
@@ -187,5 +202,41 @@ describe("bestF1Threshold", () => {
     expect(bestF1Threshold([1, 2, 3], onset(3), noTrain)).toBeNull();
     expect(bestF1Threshold([null, null], onset(1), noTrain)).toBeNull();
     expect(bestF1Threshold([1, 2, 3, 4], onset(2), { start: 0, end: 4 })).toBeNull();
+  });
+});
+
+describe("bestEventF1Threshold", () => {
+  const onset = (index: number): GroundTruth => ({ kind: "onset", index });
+
+  it("finds the threshold with the best period F1: one flag per period is enough", () => {
+    // The same data as above: point-wise F1 wants >= 0.8, but one flag finds the whole period.
+    const best = bestEventF1Threshold([0.1, 0.2, 0.3, 0.9, 1.0, 0.8, 1.2, 1.1], onset(4), noTrain)!;
+    expect(best.threshold).toBeCloseTo(1.15);
+    expect(best.f1).toBe(1);
+    expect(best.precision).toBe(1);
+    expect(best.recall).toBe(1);
+  });
+
+  it("agrees with scoreDetection when the threshold is applied", () => {
+    const scores = [0.3, 0.9, 0.1, 0.2, 0.8, 0.4, 0.7, 0.5, 0.6, 0.2];
+    const gt: GroundTruth = { kind: "labels", labels: [0, 1, 1, 0, 0, 1, 1, 0, 1, 0] };
+    const best = bestEventF1Threshold(scores, gt, noTrain)!;
+    const labels = scores.map((s): Label => (s >= best.threshold ? "anomaly" : "normal"));
+    const scored = scoreDetection(labels, gt, noTrain, "anomaly");
+    expect(scored.eventF1).toBeCloseTo(best.f1);
+    expect(scored.eventRecall).toBeCloseTo(best.recall);
+    // No other threshold does better.
+    for (const t of [...new Set(scores)]) {
+      const l = scores.map((s): Label => (s >= t ? "anomaly" : "normal"));
+      expect(scoreDetection(l, gt, noTrain, "anomaly").eventF1!).toBeLessThanOrEqual(best.f1 + 1e-12);
+    }
+  });
+
+  it("leaves the training range out and has nothing to suggest without a period", () => {
+    // The part of the period inside the training range does not count.
+    const best = bestEventF1Threshold([0, 9, 1, 2, 5], { kind: "labels", labels: [0, 1, 0, 0, 1] }, { start: 0, end: 2 })!;
+    expect(best.threshold).toBeCloseTo(3.5);
+    expect(bestEventF1Threshold([1, 2, 3], onset(3), noTrain)).toBeNull();
+    expect(bestEventF1Threshold([null, null], onset(1), noTrain)).toBeNull();
   });
 });

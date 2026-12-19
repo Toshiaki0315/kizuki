@@ -60,10 +60,10 @@ export interface MatrixInput {
   evaluation?: EvaluationSetting | null;
 }
 
-const EVAL_HEAD = ["colDelay", "colFalseAlarms", "colDetectedEvents", "colF1", "colEventF1"] as const;
+const EVAL_HEAD = ["colDelay", "colFalseAlarms", "colFalseAlarmEvents", "colDetectedEvents", "colF1", "colEventF1"] as const;
 
 /** Headers that need a word of explanation (shown on hover). */
-const HEAD_HINT: Partial<Record<MessageKey, MessageKey>> = { colEventF1: "colEventF1Hint" };
+const HEAD_HINT: Partial<Record<MessageKey, MessageKey>> = { colFalseAlarmEvents: "colFalseAlarmEventsHint", colEventF1: "colEventF1Hint" };
 
 type Better = "low" | "high";
 
@@ -71,10 +71,13 @@ type Better = "low" | "high";
 const EVAL_RANK: Array<[Better, (s: DetectionScore) => number | null]> = [
   ["low", (s) => s.meanDelay],
   ["low", (s) => s.falseAlarms],
+  ["low", (s) => s.falseAlarmEvents],
   ["high", (s) => (s.events ? s.detectedEvents : null)],
   ["high", (s) => s.f1],
   ["high", (s) => s.eventF1],
 ];
+
+const formatTimes = (n: number, locale: Locale) => (locale === "ja" ? `${n.toLocaleString("en-US")}回` : n.toLocaleString("en-US"));
 
 export function formatPoints(n: number, locale: Locale): string {
   const v = n.toLocaleString("en-US");
@@ -88,6 +91,7 @@ function evalCells(s: DetectionScore, setting: EvaluationSetting, locale: Locale
   return [
     el("td", { class: missed ? "missed" : "", text: delay }),
     el("td", { text: formatPoints(s.falseAlarms, locale) }),
+    el("td", { text: formatTimes(s.falseAlarmEvents, locale) }),
     el("td", { class: missed ? "missed" : "", text: s.events ? `${s.detectedEvents} / ${s.events}` : "—" }),
     el("td", { text: s.f1 === null ? "—" : s.f1.toFixed(2) }),
     el("td", { text: s.eventF1 === null ? "—" : s.eventF1.toFixed(2) }),

@@ -23,6 +23,12 @@ export interface CrossPanelInput {
   onRun: () => void;
   onAdd: () => void;
   onRemove: (path: string) => void;
+  /**
+   * The open data, to apply the chosen positions to: its file name, how many methods have results
+   * there and whether it is one of the datasets. Null without open data.
+   */
+  apply: { fileName: string; methods: number; included: boolean } | null;
+  onApply: () => void;
 }
 
 const VERDICT_KEY: Record<Verdict, MessageKey> = {
@@ -71,6 +77,7 @@ function tableRow(row: CrossRow, input: CrossPanelInput): HTMLTableRowElement {
     td(row.meanBest),
     td(row.meanTransfer),
     td(row.meanHeldOut),
+    el("td", { text: row.rule === null ? "—" : `×${row.rule.toFixed(2).replace("-", "−")}` }),
   ]);
 }
 
@@ -86,6 +93,7 @@ function reportView(report: CrossReport, input: CrossPanelInput): HTMLElement[] 
     t(L, "crossColTuned"),
     t(L, "crossColTransfer"),
     t(L, "crossColHeldOut"),
+    t(L, "crossColRule"),
   ];
   const { meanBest, meanTransfer, meanAuto, meanHeldOut } = report.summary;
   const parts: Array<HTMLElement | null> = [
@@ -102,9 +110,25 @@ function reportView(report: CrossReport, input: CrossPanelInput): HTMLElement[] 
     meanBest !== null && meanHeldOut !== null
       ? el("p", { class: "cross-heldout", text: t(L, "crossHeldOut", { heldOut: fmt(meanHeldOut), best: fmt(meanBest) }) })
       : null,
+    applyBox(input),
     report.skipped.length ? el("p", { class: "muted small", text: t(L, "crossSkipped", { names: report.skipped.join(", ") }) }) : null,
   ];
   return parts.filter((n): n is HTMLElement => n !== null);
+}
+
+/** Apply the positions chosen across datasets to the open data's results. */
+function applyBox(input: CrossPanelInput): HTMLElement | null {
+  const target = input.apply;
+  if (!target) return null;
+  const L = input.locale;
+  const button = el("button", { class: "btn small", text: t(L, "crossApply"), on: { click: () => input.onApply() } });
+  button.disabled = input.busy || target.methods === 0;
+  const notes = [
+    t(L, "crossApplyIntro", { file: target.fileName }),
+    target.included ? t(L, "crossApplyIncluded") : null,
+    target.methods === 0 ? t(L, "crossApplyNone") : null,
+  ].filter((n): n is string => n !== null);
+  return el("div", { class: "row small cross-apply" }, [el("span", { text: notes.join(" ") }), button]);
 }
 
 /** "Across datasets" tab: choose labeled datasets, run every method on each, compare F1. */

@@ -84,6 +84,21 @@ describe("buildMatrixTable with ground truth", () => {
     expect(cell(1, col).classList.contains("best")).toBe(true);
   });
 
+  it("counts false alarms as alarms, next to the false alarm points", () => {
+    const table = buildMatrixTable({
+      ...base,
+      results: [ok("zscore"), ok("late", [0, 0, 0, 0, 4]), ok("noisy", [0, 0, 4, 0, 4])],
+      evaluation: { truth: { kind: "onset", index: 3 }, level: "warning", timestamps: null },
+    });
+    const head = [...table.querySelectorAll("th")];
+    const col = head.findIndex((th) => th.textContent === "誤報の回数");
+    expect(col).toBe(head.findIndex((th) => th.textContent === "誤検知") + 1);
+    expect(head[col].getAttribute("title")).toContain("1回");
+    const cells = [...table.querySelectorAll("tbody tr")].map((tr) => tr.querySelectorAll("td")[col]);
+    expect(cells.map((c) => c.textContent)).toEqual(["1回", "0回", "1回"]);
+    expect(cells.map((c) => c.classList.contains("best"))).toEqual([false, true, false]);
+  });
+
   it("shows a missed event", () => {
     const table = buildMatrixTable({
       ...base,

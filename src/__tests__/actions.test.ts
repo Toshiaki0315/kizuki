@@ -87,6 +87,16 @@ describe("training range and thresholds", () => {
     actions.resetThresholds("zscore");
     expect(get().overrides).toEqual({});
   });
+
+  it("applies thresholds to several methods at once and says how many", () => {
+    set({ results: { zscore: ok("zscore"), iqr: failed("iqr") }, tab: "cross" });
+    actions.applyThresholds({ zscore: 2.5, iqr: 1 }, "anomaly_threshold");
+    expect(get().overrides).toEqual({ zscore: { warning_threshold: 2, anomaly_threshold: 2.5 } });
+    expect(get().info).toContain("1 手法");
+    // The warning threshold moves the anomaly threshold along when it passes it.
+    actions.applyThresholds({ zscore: 4 }, "warning_threshold");
+    expect(get().overrides.zscore).toEqual({ warning_threshold: 4, anomaly_threshold: 4 });
+  });
 });
 
 describe("view", () => {

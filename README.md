@@ -14,9 +14,9 @@ Kizuki is a local-first desktop tool for factory predictive maintenance PoCs and
     - 範囲の長さは10〜50%。変化が見つからなければ既定の30%。推定の根拠を画面に表示
   - スライダー/数値で開始・終了を手動変更でき、「自動推定に戻す」でいつでも推定値に戻せる
   - 予兆閾値 (Warning) / 異常閾値 (Anomaly) を学習スコア分布から自動算出後に手動変更して影響を即時確認
-- **正解と比べた評価 (任意)**: 異常の開始位置を指定するか、CSV に正解ラベル列 (`label` など) を入れると、各手法の検知遅れ・誤検知・見逃し・F1・区間 F1 を比較表に表示。正解に最もよく合う閾値も参考値として示す
+- **正解と比べた評価 (任意)**: 異常の開始位置を指定するか、CSV に正解ラベル列 (`label` など) を入れると、各手法の検知遅れ・誤検知 (点数と誤報の回数)・見逃し・F1・区間 F1 を比較表に表示。正解に最もよく合う閾値も、点ごとの F1 と区間 F1 のそれぞれで参考値として示す
 - **全手法の一括実行**: 進み具合を表示し、途中で中止できる。結果は終わった手法から順に表に出る
-- **データセット横断評価**: 正解ラベル付きの複数のデータで全手法を実行し、どの手法がどのデータでも安定し、どれがデータに依存するかを比べる。あるデータに合わせて調整した閾値を別のデータに使うと成績が下がる「過学習」も数字で体験でき、正解を使わずに閾値を決める正しい手順 (一つ抜き交差検証) での成績も示す。正解ラベル付きの自分の CSV も追加できる
+- **データセット横断評価**: 正解ラベル付きの複数のデータで全手法を実行し、どの手法がどのデータでも安定し、どれがデータに依存するかを比べる。あるデータに合わせて調整した閾値を別のデータに使うと成績が下がる「過学習」も数字で体験でき、正解を使わずに閾値を決める正しい手順 (一つ抜き交差検証) での成績も示し、そうして決めた閾値を開いているデータにそのまま適用できる。正解ラベル付きの自分の CSV も追加できる
 - **プロジェクトの保存 (`.kizuki`)**: 学習範囲・閾値・パラメータ・正解・実行結果を保存し、あとで開いて続きから作業できる。保存していない変更があるときは、別のデータを開く前や終了する前に確認する。確認できずに終了したとき (Dock からの終了、ログアウト、強制終了など) は、次の起動時に復元できる
 - **33種類のサンプルデータ** (`samples/`): `機器名-取得データ種別.csv` 形式、各10,000点（前半=正常、後半=劣化・異常パターン）。うち3種類は異常の位置が分かっている正解ラベル付き (`(正解付き)`)
 - **段階的データ接続ロードマップ**: CSV一括読み込み → DB接続 (PostgreSQL / TimescaleDB / SQLite / MySQL) → リアルタイム取得
@@ -85,16 +85,18 @@ Kizuki is a local-first desktop tool for factory predictive maintenance PoCs and
    - 開始位置より前 (正常学習範囲を除く) を正常、以降を異常として、次の値を計算します。正常学習範囲はモデルが学習に使ったので、評価には含めません。
      - **検知遅れ**: 異常が始まってから最初に検知するまでの点数 (時刻があれば時間も)。異常区間が複数あるときは、検知できた区間の平均。一度も検知しなければ「見逃し」
      - **誤検知**: 正常な点 (正常学習範囲を除く) を検知してしまった数
+     - **誤報の回数**: 続けて出た誤検知を1回と数えた回数。現場で誤報が鳴る回数の目安です (誤検知の点数が多くても、ひと続きなら1回)
      - **検知した異常区間**: 異常区間のうち検知できた数 (CSV の正解ラベルでは区間が複数のこともあります)
      - **F1**: 点ごとの適合率と検知率 (再現率) の調和平均。1 に近いほど良い
      - **区間 F1**: 異常区間のどこかで検知できれば、その区間は見つけたとみなす F1 (点ごとの適合率と、区間単位の検知率の調和平均)。ゆっくり進む劣化を遅れて検知した手法は点ごとの F1 では低く出ますが、区間 F1 では正当に評価されます。誤検知は点ごとに数えるので、検知を乱発しても高くなりません
    - 「検知とみなす判定」で、予兆以上を検知とするか、異常だけを検知とするかを選べます。
    - 閾値を動かすと評価もすぐに変わります。表示中の手法の評価は閾値パネルにも出ます。
    - 閾値パネルには「正解に合わせた参考値」も出ます。F1 が最も高くなる閾値 (「検知とみなす判定」が予兆以上なら予兆閾値、異常だけなら異常閾値) で、「この値にする」で適用できます。ただし、この正解に合わせた値なので、別のデータでは外れることがあります (過学習)。自動閾値との違いを比べる教材として使ってください。
+   - その下の「区間 F1 で選ぶと」は、区間 F1 が最も高くなる閾値です (こちらも「この値にする」で適用できます)。ゆっくりした劣化では、どちらの指標で選ぶかで閾値が大きく変わります (同梱の軸受の劣化サンプルの EWMA では、点ごとの F1 で 0.000、区間 F1 で 6.597)。
 6. **全手法を比較する** (手法比較マトリクスタブ)
    - 「▶ すべての手法を実行」で20手法を順に実行し、予兆・異常の件数、学習・推論時間、自動閾値、スコア推移などを1つの表で比べられます。
    - 実行を始めると、それまでの各手法の結果 (波形・スコア分析で実行したものも含む) はいったん消え、実行中は進み具合 (何手法が終わったか、実行中の手法) が表示されて、終わった手法から表に出ます。「中止」で途中でやめられ、それまでに終わった手法の結果は残ります。
-   - 正解を指定していると、検知遅れ・誤検知・検知した異常区間・F1・区間 F1 の列が加わり、各列で最も良い値が太字になります (比べられる手法が2つ以上あるとき)。
+   - 正解を指定していると、検知遅れ・誤検知・誤報の回数・検知した異常区間・F1・区間 F1 の列が加わり、各列で最も良い値が太字になります (比べられる手法が2つ以上あるとき)。
    - 行をクリックすると、その手法を波形・スコア分析タブで表示します。
 7. **データセットをまたいで比べる** (データセット横断評価タブ)
    - 評価に使うデータを2つ以上選び、「▶ 選んだデータで全手法を評価」を押します。最初は名前に「(正解付き)」が付いた3つのサンプルが選ばれています。
@@ -103,6 +105,7 @@ Kizuki is a local-first desktop tool for factory predictive maintenance PoCs and
    - 表には、手法ごとに各データでの F1 (自動閾値のまま)、平均・最低・幅 (最高 − 最低) と判定が並び、平均の高い順に並びます。判定は「安定」(幅が0.2以下)、「データ依存」(幅が0.2より大きい)、「どれも低い」(どのデータでも0.5未満) です。
    - 「自データで調整」は、閾値をそのデータの正解に合わせたときの F1 の平均です。「別データの調整を流用」は、別のデータで合わせた閾値を、自動閾値の何倍の位置かを保ったまま持ってきたときの F1 の平均です。表の下に全手法の平均が出るので、調整に使ったデータでの成績がどれだけ楽観的かが分かります (過学習)。
    - 「他のデータで決めた値」は、ではどう決めればよいかの答えです。評価するデータの正解は使わず、残りのデータすべてで成績が最もよくなる閾値の位置 (自動閾値の何倍か) を1つ選び、除いたデータで試した F1 の平均です (一つ抜き交差検証)。新しいデータでの成績の正直な見込みとして、「自データで調整」との差を見てください。
+   - 「決めた位置」は、選んだデータすべてで同じように選んだ位置です (×1.00 が自動閾値)。表の下の「開いているデータに適用」で、開いているデータで実行済みの各手法の閾値 (「検知とみなす判定」が予兆以上なら予兆閾値、異常だけなら異常閾値) をこの位置にします。開いているデータが評価に含まれているときは、その正解を使わないよう、そのデータを除いて選んだ位置を使います。
    - 「検知とみなす判定」(左側の「評価用の正解」) の設定が使われます。この結果はプロジェクトには保存されません。
 8. **手法を学ぶ** (教育・手法解説タブ)
    - 全手法の解説を、系統ごとに常に表示します。波形・スコア分析で選んでいる手法は青い枠で強調され、タブを開くとその位置へ移動します。
@@ -111,7 +114,7 @@ Kizuki is a local-first desktop tool for factory predictive maintenance PoCs and
    - **サマリーCSV**: 手法ごとに1行 (予兆・異常の件数と割合、適用中と自動算出の閾値、処理時間、パラメータなど)。
    - **時系列CSV**: 全データ点のセンサー値と、手法ごとのスコア・判定。
    - 画面で調整中の閾値がそのまま反映されます。
-   - 正解を指定していると、評価も入ります。HTMLレポートには評価の条件 (正解と、検知とみなす判定) と評価値、サマリーCSVには評価値 (検知遅れの点数、誤検知の数と率、検知した異常区間、適合率、検知率、F1、区間 F1)、時系列CSVには正解の列 `truth` (0/1) が加わります。
+   - 正解を指定していると、評価も入ります。HTMLレポートには評価の条件 (正解と、検知とみなす判定) と評価値、サマリーCSVには評価値 (検知遅れの点数、誤検知の数・誤報の回数・率、検知した異常区間、適合率、検知率、F1、区間 F1)、時系列CSVには正解の列 `truth` (0/1) が加わります。
 10. **プロジェクトとして保存する** (左側の「プロジェクト」、またはメニューの「ファイル」)
     - 「プロジェクトを保存…」(⌘S) で、使ったCSVの場所、正常学習範囲、閾値の調整、ハイパーパラメータ、正解、実行結果を1つのファイル (`.kizuki`) に保存します。センサーデータそのものは入りません。
     - 「プロジェクトを開く…」(⇧⌘O) で、保存したときの状態に戻ります。CSV は保存時の場所から読み直します (サンプルはアプリを移動しても同じ名前で見つけます)。CSV が見つからないときは、その場所を示すエラーを表示します。
@@ -140,9 +143,9 @@ Pick a sample or open your own CSV (time columns such as `timestamp` are skipped
 Check the normal training range, which is estimated automatically and can be changed by hand.
 In **Signal & Score Analysis**, choose a method and press **Run**. Higher scores mean more anomalous.
 Tune the warning and anomaly thresholds in the sidebar without retraining.
-Optionally set where the anomaly starts (or add a 0/1 `label` column to the CSV, as the three “(正解付き)” samples do) to score each method's detection delay, false alarms, misses, F1 and F1 by period (a period flagged anywhere counts as found); the threshold that fits the ground truth best is offered as a reference (beware of overfitting).
+Optionally set where the anomaly starts (or add a 0/1 `label` column to the CSV, as the three “(正解付き)” samples do) to score each method's detection delay, false alarms (points, and runs counted once each), misses, F1 and F1 by period (a period flagged anywhere counts as found); the thresholds that fit the ground truth best, by F1 and by period F1, are offered as references (beware of overfitting).
 In **Comparison Matrix**, run all 20 methods side by side, with progress and a **Cancel** button, and read about each one in **Method Guide**.
-In **Across Datasets**, run every method on several labeled datasets to see which methods are stable and which depend on the data, and how a threshold tuned on one dataset does on another (overfitting).
+In **Across Datasets**, run every method on several labeled datasets to see which methods are stable and which depend on the data, how a threshold tuned on one dataset does on another (overfitting), and the honest way to choose one (leave-one-out), whose positions can be applied to the open data.
 Export an HTML report or CSVs from the sidebar or the File menu.
 Save your work as a `.kizuki` project (⌘S) and open it again later (⇧⌘O); unsaved work is never dropped without asking, and if macOS ends the app without asking (Dock → Quit, logging out) or it is force-quit, the work is offered back on the next launch.
 Switch the language in Settings (gear button or ⌘,).
@@ -251,7 +254,7 @@ make dev
 | `make clean-bundle` | ビルド済みバンドルを削除 | — |
 
 **画面操作の自動テスト (`make test-e2e`)**: Vite で起動した画面を Chromium と WebKit (Mac アプリの画面と同じ描画エンジン) の両方で操作して確かめます。
-- 操作の流れ: データ読み込み、手法の実行、閾値調整、拡大と移動、全手法の実行と中止、正解との評価 (区間 F1 を含む) と参考閾値、データセット横断評価 (自分の CSV の追加、一つ抜き交差検証) とその中止 (Python が止まること)、プロジェクトの保存と読み込み、保存していない変更の確認、終了後の作業の復元、レポート出力、言語切り替え、Python 環境がないときのセットアップ案内
+- 操作の流れ: データ読み込み、手法の実行、閾値調整、拡大と移動、全手法の実行と中止、正解との評価 (区間 F1・誤報の回数を含む) と参考閾値 (点ごとの F1 と区間 F1)、データセット横断評価 (自分の CSV の追加、一つ抜き交差検証、決めた位置の適用) とその中止 (Python が止まること)、プロジェクトの保存と読み込み、保存していない変更の確認、終了後の作業の復元、レポート出力、言語切り替え、Python 環境がないときのセットアップ案内
 - 見た目 (`e2e/layout.e2e.ts`): 最小のウインドウサイズ (1100×700) で、日本語と英語のすべてのタブと設定画面について、横にはみ出す・ボタンの文字が折り返す・切れるといった崩れがないこと。Retina 画面でグラフが画面の解像度で描かれること
 
 Tauri の呼び出しは `e2e/backend.ts` が受け、本物の Python エンジン (`.venv`) を動かします (Rust 側は `cargo test` で確認)。Chromium はインストール済みの Google Chrome を使います。ない場合や WebKit は `npx playwright install chromium webkit` で入れてください (CI ではこちらを使い、2つのブラウザを別のジョブで並行して実行します)。

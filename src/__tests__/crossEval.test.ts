@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { crossEvaluate, datasetName, defaultCrossDatasets, f1At, f1Curve, fromRelative, relativePosition, type DatasetRun } from "../lib/crossEval";
+import { crossEvaluate, crossThresholds, datasetName, defaultCrossDatasets, f1At, f1Curve, fromRelative, relativePosition, type DatasetRun } from "../lib/crossEval";
 import { bestF1Threshold } from "../lib/evaluation";
 import type { MethodResultOk } from "../types";
 import { failed, ok } from "./fixtures";
@@ -170,6 +170,29 @@ describe("crossEvaluate", () => {
     expect(row.meanHeldOut).toBeCloseTo((1 + 16 / 22 + 0) / 3);
     // Honest, unlike the threshold tuned on each dataset's own answers.
     expect(row.meanHeldOut!).toBeLessThan(row.meanBest!);
+    // The positions chosen without each dataset, and on all of them for new data: halfway
+    // between two positions seen (0.5 between 0 and 1, 1.75 between 1.5 and 2).
+    expect([a?.heldOutRule, b?.heldOutRule, c?.heldOutRule]).toEqual([0.5, 0.5, 1.75]);
+    expect(row.rule).toBe(0.5);
+  });
+
+  it("turns the chosen positions into thresholds for the open data", () => {
+    const bScores = step(12, 4).map((v, i) => (i >= 6 && i < 12 ? 3 : v));
+    const runs = [
+      run("A", 10, [result("m", step(10, 4)), result("n", step(10, 4))]),
+      run("B", 12, [result("m", bScores), result("n", bScores)]),
+      run("C", 10, [result("m", step(10, 2)), result("n", step(10, 2))]),
+    ];
+    const report = crossEvaluate(runs, ["m", "n", "x"], "anomaly");
+    // Open data with its own scale: median 1, auto anomaly threshold 5 (a position step of 4).
+    const open = { m: result("m", step(10, 9), 1, 3, 5), n: failed("n") };
+    expect(crossThresholds(report, open, "/other.csv", "anomaly")).toEqual({ m: 1 + 0.5 * 4 });
+    // When the open data is one of the datasets, its own ground truth is left out of the choice.
+    expect(crossThresholds(report, open, "/s/C.csv", "anomaly")).toEqual({ m: 1 + 1.75 * 4 });
+    // Warnings: measured towards the auto warning threshold instead.
+    const warn = crossEvaluate(runs, ["m"], "warning");
+    expect(crossThresholds(warn, open, "/other.csv", "warning").m).toBeCloseTo(1 + warn.rows[0].rule! * 2);
+    expect(crossThresholds(report, {}, null, "anomaly")).toEqual({});
   });
 
   it("summarises tuned, transferred and auto F1 over every method", () => {

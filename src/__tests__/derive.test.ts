@@ -93,6 +93,14 @@ describe("suggestThreshold", () => {
     expect(suggestThreshold(r, setting("warning"))!.value).toBeCloseTo(1.75);
   });
 
+  it("also suggests the threshold with the best period F1", () => {
+    // One flag finds the period (points 3-4), so the period F1 prefers flagging 4 alone.
+    const r = result({ scores: [0, 1, 1, 2.5, 4], train_end_index: 2 });
+    const byEvent = suggestThreshold(r, setting("anomaly"))!.byEvent!;
+    expect(byEvent.value).toBeCloseTo(3.25);
+    expect(byEvent.f1).toBe(1);
+  });
+
   it("has nothing to suggest when no anomaly lies outside the training range", () => {
     expect(suggestThreshold(result({ train_end_index: 5 }), setting("warning"))).toBeNull();
   });

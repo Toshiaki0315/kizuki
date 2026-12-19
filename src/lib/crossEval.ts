@@ -29,6 +29,8 @@ export interface DatasetCell {
    * truth (leave-one-out): what to expect from the method on new data.
    */
   heldOutF1: number | null;
+  /** The threshold position chosen on the other datasets (that gave `heldOutF1`). */
+  heldOutRule: number | null;
 }
 
 /** stable: about as good on every dataset; dataDependent: good on some only; weak: poor on all. */
@@ -45,6 +47,8 @@ export interface CrossRow {
   meanBest: number | null;
   meanTransfer: number | null;
   meanHeldOut: number | null;
+  /** The threshold position chosen on all the datasets together: the one to use on new data. */
+  rule: number | null;
   /** Null with fewer than two datasets to compare. */
   verdict: Verdict | null;
 }
@@ -264,13 +268,13 @@ function chooseRule(others: ReadonlyArray<Fitted>, level: DetectLevel): number |
 }
 
 /** F1 on dataset `k` with the rule chosen on every other dataset (null without others to learn from). */
-function heldOutF1(fitted: ReadonlyArray<Fitted | null>, k: number, level: DetectLevel): number | null {
+function heldOut(fitted: ReadonlyArray<Fitted | null>, k: number, level: DetectLevel): { f1: number; rule: number } | null {
   const self = fitted[k];
   const others = fitted.filter((f, j): f is Fitted => j !== k && f !== null);
   if (!self || others.length === 0) return null;
   const rule = chooseRule(others, level);
   const threshold = rule === null ? null : fromRelative(rule, self.r, level);
-  return threshold === null ? null : self.curve.at(threshold);
+  return threshold === null || rule === null ? null : { f1: self.curve.at(threshold), rule };
 }
 
 const mean = (xs: ReadonlyArray<number>) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
@@ -305,6 +309,7 @@ function rowFor(methodId: string, runs: ReadonlyArray<DatasetRun>, truths: Reado
   const movable = fitted.map((f) => (f && unit(f.r, level) ? f : null));
   const cells = fitted.map((f, k): DatasetCell | null => {
     if (!f) return null;
+    const left = heldOut(movable, k, level);
     const carried = tuned.flatMap((other, j) => {
       const threshold = j !== k && other?.position != null ? fromRelative(other.position, f.r, level) : null;
       return threshold === null ? [] : [f.curve.at(threshold)];
@@ -313,7 +318,8 @@ function rowFor(methodId: string, runs: ReadonlyArray<DatasetRun>, truths: Reado
       autoF1: f.curve.at(autoThreshold(f.r, level)),
       bestF1: tuned[k]?.f1 ?? null,
       transferF1: mean(carried),
-      heldOutF1: heldOutF1(movable, k, level),
+      heldOutF1: left?.f1 ?? null,
+      heldOutRule: left?.rule ?? null,
     };
   });
   const autoF1s = present(cells).map((c) => c.autoF1);
@@ -326,6 +332,7 @@ function rowFor(methodId: string, runs: ReadonlyArray<DatasetRun>, truths: Reado
     meanBest: mean(present(cells.map((c) => c?.bestF1 ?? null))),
     meanTransfer: mean(present(cells.map((c) => c?.transferF1 ?? null))),
     meanHeldOut: mean(present(cells.map((c) => c?.heldOutF1 ?? null))),
+    rule: present(movable).length >= 2 ? chooseRule(present(movable), level) : null,
     verdict: verdictOf(autoF1s),
   };
 }
@@ -353,6 +360,28 @@ export function crossEvaluate(allRuns: ReadonlyArray<DatasetRun>, methodIds: Rea
       meanHeldOut: mean(paired.map((r) => r.meanHeldOut as number)),
     },
   };
+}
+
+/**
+ * Thresholds for the open data's results from the positions chosen across datasets, by method:
+ * each method's position for new data, or, when the open data is one of the datasets, the
+ * position chosen without it, so its own ground truth is not used.
+ */
+export function crossThresholds(
+  report: CrossReport,
+  results: Readonly<Record<string, MethodResult>>,
+  openPath: string | null,
+  level: DetectLevel,
+): Record<string, number> {
+  const k = report.runs.findIndex((run) => run.path === openPath);
+  const out: Record<string, number> = {};
+  for (const row of report.rows) {
+    const r = results[row.methodId];
+    const rule = k >= 0 ? (row.cells[k]?.heldOutRule ?? null) : row.rule;
+    const value = r?.status === "ok" && rule !== null ? fromRelative(rule, r, level) : null;
+    if (value !== null) out[row.methodId] = value;
+  }
+  return out;
 }
 
 /** Column name for a dataset: the CSV's name without ".csv" and the "(正解付き)" / "(labeled)" mark. */

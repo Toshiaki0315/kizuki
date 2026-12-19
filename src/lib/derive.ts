@@ -1,5 +1,5 @@
 import type { MethodResult, MethodResultOk, SampleFile, Thresholds } from "../types";
-import { bestF1Threshold, scoreDetection, type DetectionScore, type DetectLevel, type GroundTruth } from "./evaluation";
+import { bestEventF1Threshold, bestF1Threshold, scoreDetection, type DetectionScore, type DetectLevel, type GroundTruth } from "./evaluation";
 import { evaluate, type Evaluation } from "./thresholds";
 
 export type ThresholdOverrides = Record<string, Thresholds>;
@@ -37,6 +37,8 @@ export interface SuggestedThreshold {
   which: keyof Thresholds;
   value: number;
   f1: number;
+  /** The threshold with the best period F1, when the ground truth has a period outside training. */
+  byEvent?: { value: number; f1: number } | null;
 }
 
 /**
@@ -48,7 +50,8 @@ export function suggestThreshold(result: MethodResultOk, setting: EvaluationSett
   const best = bestF1Threshold(result.scores, setting.truth, train);
   if (!best) return null;
   const which = setting.level === "warning" ? "warning_threshold" : "anomaly_threshold";
-  return { which, value: best.threshold, f1: best.f1 };
+  const event = bestEventF1Threshold(result.scores, setting.truth, train);
+  return { which, value: best.threshold, f1: best.f1, byEvent: event && { value: event.threshold, f1: event.f1 } };
 }
 
 /** A result is stale when the training range (start or end) changed after it was computed. */

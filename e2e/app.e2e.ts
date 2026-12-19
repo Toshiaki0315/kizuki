@@ -108,11 +108,20 @@ test("all methods are compared and evaluated against a ground truth", async ({ a
   expect(periodF1.every((v, i) => v >= pointF1[i])).toBe(true);
   expect(periodF1.some((v, i) => v > pointF1[i])).toBe(true);
   await expect(app.locator(".eval-note")).toContainText("点目以降を異常");
+  // False alarms as alarms: a run of false alarm points rings once, so never more than the points.
+  const [pointsCol, runsCol] = [head.indexOf("誤検知"), head.indexOf("誤報の回数")];
+  expect(runsCol).toBe(pointsCol + 1);
+  await expect(app.locator("table.matrix thead th").nth(runsCol)).toHaveAttribute("title", /1回/);
+  const count = async (c: number) => (await app.locator(`table.matrix tbody tr td:nth-child(${c + 1})`).allTextContents()).map((v) => Number(v.replace(/[^\d]/g, "")));
+  const [points, runs] = [await count(pointsCol), await count(runsCol)];
+  expect(runs.every((v, i) => v <= points[i] && (v > 0) === (points[i] > 0))).toBe(true);
+  expect(runs.some((v, i) => v < points[i])).toBe(true);
 
   // The signal tab shows the same evaluation for the chosen method.
   await app.locator("table.matrix tbody tr").first().click();
   await expect(app.locator(".thr-eval")).toContainText("評価:");
   await expect(app.locator(".thr-eval")).toContainText("区間 F1");
+  await expect(app.locator(".thr-eval")).toContainText("回)");
 });
 
 test("a sample with a label column is evaluated against it without setting anything", async ({ app }) => {
@@ -127,19 +136,32 @@ test("a sample with a label column is evaluated against it without setting anyth
   await expect(app.locator(".thr-eval")).toContainText("F1");
 
   // The best-fit threshold, once applied, gives the F1 it promised.
-  const suggest = app.locator(".thr-suggest");
+  const suggest = app.locator(".thr-suggest-point");
   await expect(suggest).toContainText("正解に合わせた参考値: 予兆閾値");
   const promised = (await suggest.textContent())?.match(/F1 (\d\.\d\d)/)?.[1];
-  await suggest.locator('button:has-text("この値にする")').click();
+  await suggest.locator("button").click();
   await expect(suggest.locator("button")).toHaveText("適用中");
-  await expect(app.locator(".thr-eval")).toContainText(`F1 ${promised}`);
+  await expect(app.locator(".thr-eval")).toContainText(`・F1 ${promised}`);
   await app.locator('button:has-text("自動値に戻す")').click();
   await expect(suggest.locator("button")).toHaveText("この値にする");
+
+  // The same by period F1, with its own button.
+  const byPeriod = app.locator(".thr-suggest-event");
+  await expect(byPeriod).toContainText("区間 F1 で選ぶと: 予兆閾値");
+  const periodPromised = (await byPeriod.textContent())?.match(/区間 F1 (\d\.\d\d)/)?.[1];
+  await byPeriod.locator("button").click();
+  await expect(byPeriod.locator("button")).toHaveText("適用中");
+  await expect(app.locator(".thr-eval")).toContainText(`区間 F1 ${periodPromised}`);
 });
 
 test("every method is evaluated across the labeled samples, with the overfitting gap", async ({ app }) => {
   test.setTimeout(180_000);
   const before = await app.locator(".sample-select").inputValue();
+  // A result on the open data, to apply the chosen positions to later.
+  await app.locator(".method-picker button").click();
+  const warning = app.locator(".thr-control").first().locator("input[type=number]");
+  await expect(warning).toBeEnabled();
+  const autoWarning = await warning.inputValue();
   await app.locator('.tabs .tab:has-text("データセット横断評価")').click();
   // The three samples with a label column are chosen to start with.
   await expect(app.locator(".cross-datasets label:has(input:checked)")).toHaveCount(3);
@@ -158,11 +180,23 @@ test("every method is evaluated across the labeled samples, with the overfitting
   const [best, transfer] = [...note.matchAll(/(\d\.\d\d)/g)].map((m) => Number(m[1]));
   expect(best).toBeGreaterThan(transfer);
   // The honest way: a rule chosen on the other datasets only (leave one out), tried on each.
-  await expect(app.locator(".cross-table thead th").last()).toHaveText("他のデータで決めた値");
+  await expect(app.locator(".cross-table thead th").nth(-2)).toHaveText("他のデータで決めた値");
+  await expect(app.locator(".cross-table thead th").last()).toHaveText("決めた位置");
+  await expect(app.locator(".cross-table tbody tr td:last-child").first()).toHaveText(/^×\d+\.\d\d$/);
   const honest = (await app.locator(".cross-heldout").textContent()) ?? "";
   expect(honest).toContain("一つ抜き交差検証");
   const [heldOut] = [...honest.matchAll(/(\d\.\d\d)/g)].map((m) => Number(m[1]));
   expect(heldOut).toBeLessThanOrEqual(best);
+
+  // The chosen positions become the open data's thresholds (it is not one of the datasets).
+  const apply = app.locator(".cross-apply");
+  await expect(apply).toContainText("CNCフライス盤-振動.csv");
+  await expect(apply).not.toContainText("除いて");
+  await apply.locator("button").click();
+  await expect(app.locator(".banner.info")).toContainText("1 手法のしきい値");
+  await app.locator(tab("波形・スコア分析")).click();
+  await expect(warning).not.toHaveValue(autoWarning);
+  await app.locator(tab("データセット横断評価")).click();
 
   // Fewer than two datasets cannot be compared; the open CSV was left alone.
   const checked = app.locator(".cross-datasets input:checked");

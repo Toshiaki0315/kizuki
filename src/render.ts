@@ -1,7 +1,7 @@
 import { api } from "./api";
 import { t, localized } from "./i18n";
 import { effectiveThresholds, evaluateResult, isStale, scoreResult, suggestThreshold, type EvaluationSetting, type SuggestedThreshold } from "./lib/derive";
-import { crossEvaluate, type CrossReport, type DatasetRun } from "./lib/crossEval";
+import { crossEvaluate, crossThresholds, type CrossReport, type DatasetRun } from "./lib/crossEval";
 import { formatDelay, truthSegments, type DetectLevel } from "./lib/evaluation";
 import { splitTabLabel } from "./lib/format";
 import { labelSegments, mergeSegments } from "./lib/segments";
@@ -45,6 +45,7 @@ import {
 import { boot, openProject, saveProject } from "./work";
 import {
   addCrossDataset,
+  applyThresholds,
   cancelRun,
   chooseSample,
   chooseSource,
@@ -568,10 +569,10 @@ function evaluationText(s: AppState, r: MethodResultOk): string | null {
   const score = scoreResult(r, s.overrides, setting);
   if (score.events === 0) return null;
   const fa = score.falseAlarms.toLocaleString("en-US");
-  if (score.meanDelay === null) return t(L, "evalSummaryMissed", { fa });
+  if (score.meanDelay === null) return t(L, "evalSummaryMissed", { fa, alarms: score.falseAlarmEvents });
   const delay = formatDelay(score.meanDelay, score.delayStarts[0] ?? 0, setting.timestamps, L);
   const f = (v: number | null) => (v === null ? "—" : v.toFixed(2));
-  return t(L, "evalSummary", { delay, fa, f1: f(score.f1), ef1: f(score.eventF1) });
+  return t(L, "evalSummary", { delay, fa, alarms: score.falseAlarmEvents, f1: f(score.f1), ef1: f(score.eventF1) });
 }
 
 function renderMatrix(s: AppState): void {
@@ -632,11 +633,17 @@ function currentCrossReport(s: AppState): CrossReport | null {
 }
 
 function renderCross(s: AppState): void {
-  const deps = [s.samples, s.crossExtra, s.crossSelected, s.crossRuns, s.methods, s.locale, s.busy, s.progress, s.crossRunning, s.evalLevel, s.python];
+  const deps = [s.samples, s.crossExtra, s.crossSelected, s.crossRuns, s.methods, s.locale, s.busy, s.progress, s.crossRunning, s.evalLevel, s.python, s.results, s.csvPath];
   if (s.tab !== "cross" || !changed("cross", deps)) return;
   const L = s.locale;
   const nameOf = (id: string) => localized(metasById(s)[id]?.name ?? { ja: id, en: id }, L);
   const progressName = (id: string) => t(L, "crossProgress", { dataset: crossDataset, method: nameOf(id) });
+  const report = currentCrossReport(s);
+  const which = s.evalLevel === "warning" ? "warning_threshold" : "anomaly_threshold";
+  const thresholds = () => (report ? crossThresholds(report, s.results, s.csvPath, s.evalLevel) : {});
+  const apply = s.csvPath
+    ? { fileName: fileName(s.csvPath), methods: Object.keys(thresholds()).length, included: !!report?.runs.some((r) => r.path === s.csvPath) }
+    : null;
   clear(ui.crossTab);
   ui.crossTab.append(
     buildCrossPanel({
@@ -648,7 +655,9 @@ function renderCross(s: AppState): void {
       canRun: s.methods.length > 0 && s.python?.ready !== false,
       levelText: t(L, s.evalLevel === "anomaly" ? "evalLevelAnomaly" : "evalLevelWarning"),
       progress: s.crossRunning && s.progress ? buildProgressPanel(s.progress, L, progressName, cancelRun) : null,
-      report: currentCrossReport(s),
+      report,
+      apply,
+      onApply: () => applyThresholds(thresholds(), which),
       nameOf,
       onToggle: toggleCrossDataset,
       onRun: () => void runCrossEval(),
