@@ -19,6 +19,8 @@ class HbosDetector(AnomalyDetectorBase):
         pros_en=['Extremely fast and scalable', 'Easy to implement and explain'],
         cons_ja=['特徴量間の相関を無視する', 'ビン幅に結果が左右される'],
         cons_en=['Assumes feature independence', 'Sensitive to bin count'],
+        highlight_ja='超高速なヒストグラム法',
+        highlight_en='Very fast histogram-based',
         default_params={'n_bins': 20, 'eps': 1e-06},
     )
 

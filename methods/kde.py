@@ -19,6 +19,8 @@ class KdeDetector(AnomalyDetectorBase):
         pros_en=['Flexible for complex distributions', 'Accurate in low dimensions'],
         cons_ja=['データ量・次元数が多いと重い', 'bandwidth 設定が重要'],
         cons_en=['Slow on large/high-D data', 'Sensitive to bandwidth'],
+        highlight_ja='分布形状を柔軟に推定',
+        highlight_en='Flexible density shape',
         default_params={'bandwidth': 0.5},
     )
 

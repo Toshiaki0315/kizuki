@@ -19,6 +19,8 @@ class KmeansDistDetector(AnomalyDetectorBase):
         pros_en=['Great for multi-mode machines', 'Fast and easy to interpret'],
         cons_ja=['クラスタ数 k を決める必要がある', '球状でないクラスタに弱い'],
         cons_en=['Requires choosing cluster count k', 'Assumes roughly spherical clusters'],
+        highlight_ja='複数の運転モードに対応',
+        highlight_en='Handles multiple operating modes',
         default_params={'n_clusters': 3, 'random_state': 42},
     )
 

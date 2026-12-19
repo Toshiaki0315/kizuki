@@ -19,6 +19,8 @@ class IqrDetector(AnomalyDetectorBase):
         pros_en=['Handles skewed distributions better than Z-score', 'Great for teaching beginners'],
         cons_ja=['多変量の相関を捉えにくい', '急激なサイクル変化に弱い'],
         cons_en=['Ignores multivariate correlations', 'Weak against cyclical regime shifts'],
+        highlight_ja='分布の仮定が不要',
+        highlight_en='No distribution assumption',
         default_params={'eps': 1e-06},
     )
 

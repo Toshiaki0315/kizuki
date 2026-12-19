@@ -19,6 +19,8 @@ class EcodDetector(AnomalyDetectorBase):
         pros_en=['Virtually hyperparameter-free', 'Fast and scalable'],
         cons_ja=['特徴量間の依存関係を直接モデル化しない', '非常に鋭い局所異常を見逃す場合がある'],
         cons_en=['Does not model feature dependence', 'Can miss fine local anomalies'],
+        highlight_ja='パラメータ調整がほぼ不要',
+        highlight_en='Almost parameter-free',
         default_params={'eps': 1e-06},
     )
 

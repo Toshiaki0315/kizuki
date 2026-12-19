@@ -19,6 +19,8 @@ class SgdOcsvmDetector(AnomalyDetectorBase):
         pros_en=['Fast on large datasets', 'Suitable for online updates'],
         cons_ja=['カーネル近似の gamma / 次元数に精度が左右される', 'パラメータに敏感'],
         cons_en=['Accuracy depends on kernel approximation gamma / components', 'Sensitive to hyperparameters'],
+        highlight_ja='大規模データ向け',
+        highlight_en='Scales to large data',
         default_params={'nu': 0.05, 'gamma': 0.5, 'n_components': 100, 'random_state': 42},
     )
 

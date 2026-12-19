@@ -19,6 +19,8 @@ class EwmaResidualDetector(AnomalyDetectorBase):
         pros_en=['Tracks gradual baseline drift', 'Lightweight and streaming-friendly'],
         cons_ja=['急な異常が長く続くと平均が引っ張られる', 'alpha の調整が必要'],
         cons_en=['Sustained anomalies pull the average', 'Requires tuning smoothing factor alpha'],
+        highlight_ja='時系列トレンド追従',
+        highlight_en='Tracks time-series trends',
         default_params={'alpha': 0.1, 'eps': 1e-06},
     )
 

@@ -1,8 +1,10 @@
 """CSV loading helpers shared by the Kizuki CLI entrypoints."""
 from __future__ import annotations
 
+import argparse
+import sys
 from pathlib import Path
-from typing import List, Tuple, Union
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -10,24 +12,57 @@ import pandas as pd
 TIME_COLUMNS = {"timestamp", "time", "date", "datetime", "index"}
 
 
-def load_feature_matrix(csv_path: Union[str, Path]) -> Tuple[np.ndarray, List[str]]:
-    """Load a sensor CSV and return (X, feature_columns), skipping time-like columns.
-
-    Raises ValueError when the CSV has no rows, no numeric feature column, or missing values.
-    """
-    df = pd.read_csv(csv_path)
+def _features_from_frame(df: pd.DataFrame, source: Union[str, Path]) -> Tuple[np.ndarray, List[str]]:
     if df.empty:
-        raise ValueError(f"CSV has no data rows: {csv_path}")
+        raise ValueError(f"CSV has no data rows: {source}")
     candidates = df[[c for c in df.columns if str(c).strip().lower() not in TIME_COLUMNS]]
     numeric = candidates.select_dtypes(include="number")
     if numeric.shape[1] == 0:
-        raise ValueError(f"No numeric feature columns found in {csv_path}")
+        raise ValueError(f"No numeric feature columns found in {source}")
     X = numeric.to_numpy(dtype=float)
     bad = ~np.isfinite(X)
     if bad.any():
         rows = np.flatnonzero(bad.any(axis=1))
         raise ValueError(
             f"CSV contains {int(bad.sum())} missing or non-finite values "
-            f"(first data row: {int(rows[0]) + 1}): {csv_path}"
+            f"(first data row: {int(rows[0]) + 1}): {source}"
         )
     return X, [str(c) for c in numeric.columns]
+
+
+def load_feature_matrix(csv_path: Union[str, Path]) -> Tuple[np.ndarray, List[str]]:
+    """Load a sensor CSV and return (X, feature_columns), skipping time-like columns.
+
+    Raises ValueError when the CSV has no rows, no numeric feature column, or missing values.
+    """
+    return _features_from_frame(pd.read_csv(csv_path), csv_path)
+
+
+def load_series(csv_path: Union[str, Path]) -> Dict[str, Any]:
+    """Return the CSV as column-major series for plotting, with timestamps when present."""
+    df = pd.read_csv(csv_path)
+    X, columns = _features_from_frame(df, csv_path)
+    time_col = next((c for c in df.columns if str(c).strip().lower() in TIME_COLUMNS - {"index"}), None)
+    return {
+        "n_samples": int(X.shape[0]),
+        "feature_columns": columns,
+        "timestamps": None if time_col is None else df[time_col].astype(str).tolist(),
+        "values": X.T.tolist(),
+    }
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    from methods.cli_utils import emit_error, emit_json
+
+    parser = argparse.ArgumentParser(description="Print a Kizuki CSV as JSON series for the GUI")
+    parser.add_argument("--csv", required=True, help="Path to CSV file")
+    args = parser.parse_args(argv)
+    try:
+        emit_json(load_series(args.csv))
+    except (OSError, ValueError) as exc:
+        return emit_error(str(exc))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,16 @@
+import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
+import type { ComparisonResult, MethodMetadata, SampleFile, Series } from "./types";
+
+/** Typed wrappers around the Rust commands in src-tauri/src/lib.rs. Rejections carry a readable message. */
+export const api = {
+  listMethods: () => invoke<MethodMetadata[]>("list_methods"),
+  listSamples: () => invoke<SampleFile[]>("list_samples"),
+  loadSeries: (path: string) => invoke<Series>("load_series", { path }),
+  compare: (path: string, methodIds: string[], trainRatio: number, params: Record<string, unknown>) =>
+    invoke<ComparisonResult>("compare", { path, methodIds, trainRatio, params }),
+  pickCsv: async (): Promise<string | null> => {
+    const picked = await open({ multiple: false, directory: false, filters: [{ name: "CSV", extensions: ["csv"] }] });
+    return typeof picked === "string" ? picked : null;
+  },
+};

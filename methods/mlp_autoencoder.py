@@ -19,6 +19,8 @@ class MlpAutoencoderDetector(AnomalyDetectorBase):
         pros_en=['Learns nonlinear normal patterns', 'Lightweight without requiring PyTorch'],
         cons_ja=['学習に時間がかかる場合がある', '過学習すると異常も復元してしまう'],
         cons_en=['Slower training than statistical models', 'Can overfit and reconstruct anomalies'],
+        highlight_ja='複雑なパターンを学習',
+        highlight_en='Learns complex patterns',
         default_params={'hidden_layer_sizes': [16, 8, 16], 'max_iter': 200, 'random_state': 42},
     )
 

@@ -19,6 +19,8 @@ class PcaDetector(AnomalyDetectorBase):
         pros_en=['Fast and scalable', 'Works well on high-dimensional sensor arrays'],
         cons_ja=['線形関係しか表現できない', '1次元データでは特徴が出にくい'],
         cons_en=['Captures linear relationships only', 'Limited advantage on 1D signals'],
+        highlight_ja='多変量の相関崩れ検知',
+        highlight_en='Detects broken correlations',
         default_params={'n_components': 1},
     )
 

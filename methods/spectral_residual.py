@@ -19,6 +19,8 @@ class SpectralResidualDetector(AnomalyDetectorBase):
         pros_en=['Strong on periodic vibration signals', 'Lightweight modeling'],
         cons_ja=['ウィンドウ境界の影響を受けやすい', '非定常な運転切替に弱い'],
         cons_en=['Sensitive to window edges', 'Less suited to abrupt mode changes'],
+        highlight_ja='急なスパイク検知',
+        highlight_en='Detects sudden spikes',
         default_params={'window': 15},
     )
 

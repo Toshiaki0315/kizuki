@@ -56,3 +56,37 @@ def test_sgd_ocsvm_detects_shifts_in_both_directions(shift: float):
     res = discover_methods()["sgd_ocsvm"]().fit_and_detect(X, train_ratio=0.5)
     tail = res["labels"][300:]
     assert tail.count("anomaly") / len(tail) >= 0.8
+
+
+def test_metadata_has_bilingual_highlight():
+    """Short trait shown in the GUI comparison table (no ground truth, so no ranking)."""
+    for m in list_method_metadata():
+        assert m["highlight"]["ja"].strip(), m["id"]
+        assert m["highlight"]["en"].strip(), m["id"]
+
+
+def test_fit_time_excludes_one_off_library_imports():
+    """The first fit in a process pays for lazy imports (~1 s for scikit-learn); that is not training time."""
+    import time
+
+    from methods.base import AnomalyDetectorBase, MethodMetadata
+
+    class SlowFirstImport(AnomalyDetectorBase):
+        METADATA = MethodMetadata(
+            id="slow_first", category="test", name_ja="", name_en="", summary_ja="", summary_en="",
+            algorithm_ja="", algorithm_en="", pros_ja=[], pros_en=[], cons_ja=[], cons_en=[],
+        )
+        imported = False
+
+        def fit(self, X_train):
+            if not SlowFirstImport.imported:
+                time.sleep(0.3)  # stands in for "from sklearn... import ..."
+                SlowFirstImport.imported = True
+            return self
+
+        def score(self, X):
+            return np.zeros(len(X))
+
+    X = np.random.default_rng(0).normal(size=(100, 2))
+    res = SlowFirstImport().fit_and_detect(X)
+    assert res["metrics"]["fit_ms"] < 100

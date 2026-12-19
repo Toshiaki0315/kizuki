@@ -56,6 +56,8 @@ make dev
 | `make setup` | Python と Node の依存をまとめて導入 | — |
 | `make clean-bundle` | ビルド済みバンドルを削除 | — |
 
+GUI は Python エンジンを `python -m methods.<module>` で呼び出します。既定ではリポジトリ直下の `.venv/bin/python` を使うため、先に `make setup-py` を実行してください。場所を変える場合は環境変数 `KIZUKI_ROOT`（`methods/` と `samples/` がある場所）と `KIZUKI_PYTHON`（Python 実行ファイル）で指定できます。
+
 ad-hoc 署名のため Apple の公証は行っていません。他の Mac で初回起動するときは、Finder で右クリック →「開く」を選んでください。アプリアイコンの元画像は `src-tauri/icons/app-icon.svg` で、`npx tauri icon src-tauri/icons/app-icon.svg -o src-tauri/icons` を実行すると各サイズのアイコンを再生成できます。
 
 ## ライセンス / License

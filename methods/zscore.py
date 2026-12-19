@@ -19,6 +19,8 @@ class ZscoreDetector(AnomalyDetectorBase):
         pros_en=['Very fast and easy to interpret', 'Works with small datasets'],
         cons_ja=['正規分布を仮定している', '変数間の相関を考慮しない'],
         cons_en=['Assumes Gaussian distribution', 'Ignores correlations between features'],
+        highlight_ja='高速・解釈容易',
+        highlight_en='Fast and easy to interpret',
         default_params={'eps': 1e-06},
     )
 

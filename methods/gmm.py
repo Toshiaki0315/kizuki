@@ -19,6 +19,8 @@ class GmmDetector(AnomalyDetectorBase):
         pros_en=['Models multi-modal normal data', 'Provides probabilistic interpretation'],
         cons_ja=['成分数の選定が必要', '外れ値が学習データにあると歪みやすい'],
         cons_en=['Needs number of components', 'Sensitive to outliers in training set'],
+        highlight_ja='多峰分布を確率で表現',
+        highlight_en='Probabilistic multi-modal model',
         default_params={'n_components': 3, 'random_state': 42},
     )
 

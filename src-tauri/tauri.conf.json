@@ -13,9 +13,11 @@
     "windows": [
       {
         "label": "main",
-        "title": "Kizuki",
-        "width": 1280,
-        "height": 840
+        "title": "Kizuki (気づき) - 工場機器 予兆検知・異常検知 PoC & 教育ツール v0.1.0",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 1100,
+        "minHeight": 700
       }
     ],
     "security": {
@@ -24,7 +26,10 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["app", "dmg"],
+    "targets": [
+      "app",
+      "dmg"
+    ],
     "category": "DeveloperTool",
     "icon": [
       "icons/32x32.png",

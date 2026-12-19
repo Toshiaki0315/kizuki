@@ -19,6 +19,8 @@ class McdDetector(AnomalyDetectorBase):
         pros_en=['Stable even with slight noise in training range', 'Accurate in low-to-medium dimensions'],
         cons_ja=['データ量・次元数が大きいと計算が重い', '単峰性の正規分布が前提'],
         cons_en=['Computationally heavy for large/high-D data', 'Assumes unimodal Gaussian normal data'],
+        highlight_ja='汚れた学習データに頑健',
+        highlight_en='Robust to contaminated training data',
         default_params={'contamination': 0.01, 'random_state': 42},
     )
 

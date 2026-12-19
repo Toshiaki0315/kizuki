@@ -19,6 +19,8 @@ class OneClassSvmDetector(AnomalyDetectorBase):
         pros_en=['Models nonlinear normal regions', 'High accuracy on clean training data'],
         cons_ja=['データ数が多いと学習が遅い (O(n²〜n³))', 'nu・gamma 調整が重要'],
         cons_en=['Slow training on large datasets', 'Requires careful tuning of nu and gamma'],
+        highlight_ja='非線形な正常領域',
+        highlight_en='Non-linear normal region',
         default_params={'nu': 0.05, 'kernel': 'rbf', 'gamma': 'scale'},
     )
 

@@ -5,6 +5,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 import time
+import warnings
+
 import numpy as np
 
 
@@ -71,6 +73,8 @@ class MethodMetadata:
     cons_ja: List[str]
     cons_en: List[str]
     default_params: Dict[str, Any] = field(default_factory=dict)
+    highlight_ja: str = ""
+    highlight_en: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -81,6 +85,7 @@ class MethodMetadata:
             "algorithm": {"ja": self.algorithm_ja, "en": self.algorithm_en},
             "pros": {"ja": self.pros_ja, "en": self.pros_en},
             "cons": {"ja": self.cons_ja, "en": self.cons_en},
+            "highlight": {"ja": self.highlight_ja, "en": self.highlight_en},
             "default_params": self.default_params,
         }
 
@@ -104,6 +109,16 @@ class AnomalyDetectorBase(ABC):
     def score(self, X: np.ndarray) -> np.ndarray:
         """Return anomaly scores (higher = more anomalous) of shape (n_samples,)."""
 
+    def warm_up(self, n_features: int) -> None:
+        """Fit a throwaway copy on tiny synthetic data so one-off lazy imports are not timed as training."""
+        dummy = np.random.default_rng(0).normal(size=(64, n_features))
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                type(self)(params=self.params).fit(dummy)
+        except Exception:  # warm-up is best effort; the real fit reports real errors
+            pass
+
     def fit_and_detect(
         self,
         X: np.ndarray,
@@ -119,6 +134,7 @@ class AnomalyDetectorBase(ABC):
         split_idx = train_split_index(n_samples, train_ratio)
         X_train = X_arr[:split_idx]
 
+        self.warm_up(X_arr.shape[1])
         t0 = time.perf_counter()
         self.fit(X_train)
         fit_ms = (time.perf_counter() - t0) * 1000.0

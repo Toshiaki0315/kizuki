@@ -19,6 +19,8 @@ class LofDetector(AnomalyDetectorBase):
         pros_en=['Handles clusters with varying densities', 'Strong on local anomalies'],
         cons_ja=['大規模データでは近傍探索が重い', '高次元では精度が落ちやすい'],
         cons_en=['Slow neighbor search on large data', 'Degrades in very high dimensions'],
+        highlight_ja='局所密度の変化に強い',
+        highlight_en='Sensitive to local density',
         default_params={'n_neighbors': 20, 'contamination': 0.01},
     )
 

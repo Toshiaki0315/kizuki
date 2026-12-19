@@ -19,6 +19,8 @@ class KnnDetector(AnomalyDetectorBase):
         pros_en=['Simple and intuitive', 'Makes no distributional assumptions'],
         cons_ja=['推論時に学習データとの距離計算が必要', 'ノイズ混入に弱い'],
         cons_en=['Inference requires distance computation', 'Sensitive to noisy training data'],
+        highlight_ja='直感的な距離ベース',
+        highlight_en='Intuitive distance-based',
         default_params={'n_neighbors': 15},
     )
 

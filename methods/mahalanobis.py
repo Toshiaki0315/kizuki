@@ -19,6 +19,8 @@ class MahalanobisDetector(AnomalyDetectorBase):
         pros_en=['Detects correlation breakdown across sensors', 'Strong statistical foundation'],
         cons_ja=['正規分布を仮定している', '次元数が多いと共分散が不安定になる'],
         cons_en=['Assumes multivariate Gaussian data', 'Unstable covariance in high dimensions'],
+        highlight_ja='相関を考慮した距離',
+        highlight_en='Correlation-aware distance',
         default_params={'reg': 0.0001},
     )
 

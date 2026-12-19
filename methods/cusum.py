@@ -19,6 +19,8 @@ class CusumDetector(AnomalyDetectorBase):
         pros_en=['Early detection of subtle drift', 'Aligns well with factory SPC practices'],
         cons_ja=['単発スパイクの直後にスコアが残りやすい', 'k の設定に依存する'],
         cons_en=['Score decays slowly after a single spike', 'Sensitive to slack parameter k'],
+        highlight_ja='緩やかなドリフト検知',
+        highlight_en='Detects gradual drift',
         default_params={'k': 0.5, 'eps': 1e-06},
     )
 

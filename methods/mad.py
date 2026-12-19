@@ -19,6 +19,8 @@ class MadDetector(AnomalyDetectorBase):
         pros_en=['Robust to occasional outliers in training data', 'Fast and interpretable'],
         cons_ja=['多峰性分布には弱い', '時系列の順序関係は直接見ない'],
         cons_en=['Weak on multimodal distributions', 'Does not model temporal order'],
+        highlight_ja='外れ値に頑健',
+        highlight_en='Robust to outliers',
         default_params={'eps': 1e-06},
     )
 
