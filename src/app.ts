@@ -16,12 +16,13 @@ import { labelSegments, mergeSegments } from "./lib/segments";
 import { createStore } from "./lib/store";
 import { defaultReportName, htmlReport, pointsCsv, summaryCsv, type ReportInput, type ReportKind } from "./lib/report";
 import { percentToRatio, trainSplitIndex } from "./lib/train";
-import type { Locale, MethodMetadata, MethodResult, MethodResultOk, SampleFile, Series, Thresholds } from "./types";
+import type { Locale, MethodMetadata, MethodResult, MethodResultOk, PythonStatus, SampleFile, Series, Thresholds } from "./types";
 import { createScoreChart, createSignalChart, type ScoreChart, type ScoreOverlay, type SignalChart } from "./ui/charts";
 import { clear, el } from "./ui/dom";
 import { buildGuideTab, buildMethodCard } from "./ui/guide";
 import { buildMatrixTable } from "./ui/matrix";
 import { renderMethodList } from "./ui/methodList";
+import { buildSetupPanel } from "./ui/setupGuide";
 import { buildSummaryTable } from "./ui/summary";
 
 type Tab = "signal" | "matrix" | "guide";
@@ -42,6 +43,7 @@ interface AppState {
   busy: string | null;
   error: string | null;
   info: string | null;
+  python: PythonStatus | null;
 }
 
 const SUMMARY_LIMIT = 5;
@@ -62,6 +64,7 @@ const store = createStore<AppState>({
   busy: null,
   error: null,
   info: null,
+  python: null,
 });
 
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
@@ -210,6 +213,7 @@ const ui = {
   tabs: el("div", { class: "tabs" }),
   banner: el("div", { class: "banner hidden" }),
   infoBanner: el("div", { class: "banner info hidden" }),
+  setupHost: el("div", { class: "setup-host hidden" }),
   busy: el("div", { class: "busy hidden" }),
   signalTab: el("section", { class: "tab-body" }),
   matrixTab: el("section", { class: "tab-body" }),
@@ -279,7 +283,7 @@ function buildLayout(): void {
     el("div", { class: "bottom-grid" }, [ui.guidePanel, ui.summaryPanel]),
   );
 
-  const main = el("main", { class: "content" }, [ui.tabs, ui.banner, ui.infoBanner, ui.signalTab, ui.matrixTab, ui.guideTab]);
+  const main = el("main", { class: "content" }, [ui.tabs, ui.banner, ui.infoBanner, ui.setupHost, ui.signalTab, ui.matrixTab, ui.guideTab]);
   root.append(header, el("div", { class: "body" }, [sidebar, main]), ui.busy);
 }
 
@@ -399,9 +403,17 @@ function renderTabs(s: AppState): void {
       );
     }
   }
-  ui.signalTab.classList.toggle("hidden", s.tab !== "signal");
-  ui.matrixTab.classList.toggle("hidden", s.tab !== "matrix");
-  ui.guideTab.classList.toggle("hidden", s.tab !== "guide");
+  const needsSetup = s.python !== null && !s.python.ready;
+  ui.signalTab.classList.toggle("hidden", needsSetup || s.tab !== "signal");
+  ui.matrixTab.classList.toggle("hidden", needsSetup || s.tab !== "matrix");
+  ui.guideTab.classList.toggle("hidden", needsSetup || s.tab !== "guide");
+  ui.setupHost.classList.toggle("hidden", !needsSetup);
+  if (changed("setup", [s.python, s.locale])) {
+    clear(ui.setupHost);
+    if (needsSetup && s.python) {
+      ui.setupHost.append(buildSetupPanel(s.python, s.locale, { onRetry: () => void boot(), onCopy: copyText }));
+    }
+  }
 }
 
 function renderStatus(s: AppState): void {
@@ -634,10 +646,29 @@ function render(s: AppState): void {
   renderGuideTab(s);
 }
 
+function copyText(text: string): void {
+  navigator.clipboard
+    .writeText(text)
+    .then(() => store.set({ info: t(store.get().locale, "copied") }))
+    .catch((e) => store.set({ error: String(e) }));
+}
+
+/** Check Python first: without it nothing else can load, and the user needs setup instructions. */
+async function boot(): Promise<void> {
+  await withBusy(t(store.get().locale, "checkingPython"), async () => {
+    store.set({ python: await api.pythonStatus() });
+  });
+  if (store.get().python?.ready) await loadInitialData();
+}
+
 export async function startApp(): Promise<void> {
   buildLayout();
   store.subscribe(render);
   render(store.get());
+  await boot();
+}
+
+async function loadInitialData(): Promise<void> {
   await withBusy(t(store.get().locale, "loadingData"), async () => {
     const [samples, methods] = await Promise.all([api.listSamples(), api.listMethods()]);
     store.set({ samples, methods });

@@ -41,6 +41,12 @@
     "macOS": {
       "minimumSystemVersion": "11.0",
       "signingIdentity": "-"
+    },
+    "resources": {
+      "../methods/*.py": "methods/",
+      "../methods/requirements.txt": "methods/requirements.txt",
+      "../scripts/setup_python.sh": "scripts/setup_python.sh",
+      "../samples/*.csv": "samples/"
     }
   }
 }

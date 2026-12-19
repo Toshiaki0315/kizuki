@@ -27,7 +27,10 @@ kizuki/
 │   ├── base.py               # 共通インターフェース & 自動閾値算出
 │   ├── registry.py           # 手法の動的読み込み
 │   ├── run_method.py         # Tauri/Rust 連携用 CLI (JSON出力)
-│   └── *.py                  # 各手法スクリプト
+│   ├── requirements.txt      # 実行に必要なパッケージ (配布先でも使用)
+│   └── <手法名>.py            # 各手法スクリプト (例: Zスコア法.py)
+├── scripts/setup_python.sh   # 利用者向け Python 環境セットアップ
+├── requirements-dev.txt      # 開発用 (実行用 + pytest)
 ├── samples/                  # 30種類の工場機器ログCSV (各10,000点)
 ├── tests/                    # Python TDD テストスイート
 ├── src/                      # TypeScript フロントエンド & i18n (ja/en)
@@ -56,7 +59,18 @@ make dev
 | `make setup` | Python と Node の依存をまとめて導入 | — |
 | `make clean-bundle` | ビルド済みバンドルを削除 | — |
 
-GUI は Python エンジンを `python -m methods.<module>` で呼び出します。既定ではリポジトリ直下の `.venv/bin/python` を使うため、先に `make setup-py` を実行してください。場所を変える場合は環境変数 `KIZUKI_ROOT`（`methods/` と `samples/` がある場所）と `KIZUKI_PYTHON`（Python 実行ファイル）で指定できます。
+GUI は Python エンジンを `python -m methods.<module>` で呼び出します。開発中 (`make dev`) はリポジトリ直下の `.venv/bin/python` を使うため、先に `make setup-py` を実行してください。場所を変える場合は環境変数 `KIZUKI_ROOT`（`methods/` と `samples/` がある場所）と `KIZUKI_PYTHON`（Python 実行ファイル）で指定できます。
+
+### 配布版の Python 環境 / Python for the distributed app
+配布用の `Kizuki.app` には Python 本体を同梱せず、スクリプト (`methods/*.py`)、`methods/requirements.txt`、`scripts/setup_python.sh`、サンプルCSVだけを `Contents/Resources` に入れています。Python 環境は利用者の Mac に用意します。
+
+- Python 環境が見つからないと、アプリにセットアップ手順とコピー用のコマンドが表示されます。
+- コマンドは `bash "/Applications/Kizuki.app/Contents/Resources/scripts/setup_python.sh"` です。`~/Library/Application Support/io.github.toshiaki0315.kizuki/python-env` に仮想環境を作り、依存パッケージ (numpy / pandas / scipy / scikit-learn、いずれも BSD-3-Clause) をインストールします。
+- `uv` があれば使い、なければ Python 3.10 以上の `venv` + `pip` を使います。インターネット接続が必要で、作成後の環境は約 180MB です。
+- オプション: `--python PATH`（使う Python を指定）、`--recreate`（作り直し）、`--dry-run`（内容の表示のみ）、引数で作成先を変更。
+- Python は「`KIZUKI_PYTHON` → 開発用 `.venv`（開発ビルドのみ）→ 上記の環境」の順に探します。
+
+手法スクリプトのファイル名は、画面に表示される手法名（`METADATA.name_ja`）に `.py` を付けた名前です（例: `Zスコア法.py`、`局所外れ値因子 (LOF).py`）。スクリプトだけを他で流用するときも、どの手法か分かります。
 
 ad-hoc 署名のため Apple の公証は行っていません。他の Mac で初回起動するときは、Finder で右クリック →「開く」を選んでください。アプリアイコンの元画像は `src-tauri/icons/app-icon.svg` で、`npx tauri icon src-tauri/icons/app-icon.svg -o src-tauri/icons` を実行すると各サイズのアイコンを再生成できます。
 

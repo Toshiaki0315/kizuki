@@ -14,7 +14,7 @@ setup-js: node_modules/.package-lock.json
 setup-py:
 	python3 -m venv .venv
 	.venv/bin/pip install --upgrade pip
-	.venv/bin/pip install -r methods/requirements.txt
+	.venv/bin/pip install -r requirements-dev.txt
 
 # Run the Tauri v2 app with Vite hot reload.
 dev: setup-js

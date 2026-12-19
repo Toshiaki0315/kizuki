@@ -600,6 +600,52 @@ body {
   background: rgba(47, 124, 246, 0.2);
 }
 
+.setup-panel {
+  max-width: 860px;
+  margin: 24px auto;
+  padding: 20px 24px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  line-height: 1.7;
+}
+
+.setup-panel h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+
+.setup-panel ol {
+  padding-left: 20px;
+}
+
+.setup-panel li {
+  margin: 8px 0;
+}
+
+.setup-reason,
+.setup-note {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.setup-command-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin-top: 6px;
+}
+
+.setup-command {
+  flex: 1;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #0b0f14;
+  font: 12px/1.5 ui-monospace, Menlo, monospace;
+  word-break: break-all;
+  user-select: all;
+}
+
 .busy {
   position: fixed;
   right: 24px;

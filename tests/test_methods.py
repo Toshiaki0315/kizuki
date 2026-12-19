@@ -90,3 +90,12 @@ def test_fit_time_excludes_one_off_library_imports():
     X = np.random.default_rng(0).normal(size=(100, 2))
     res = SlowFirstImport().fit_and_detect(X)
     assert res["metrics"]["fit_ms"] < 100
+
+
+def test_method_files_are_named_after_their_display_name():
+    """Each script is `<METADATA.name_ja>.py` so a copied file shows which method it holds."""
+    from pathlib import Path
+
+    for cls in discover_methods().values():
+        module_file = Path(__import__("sys").modules[cls.__module__].__file__)
+        assert module_file.name == f"{cls.METADATA.name_ja}.py", cls.METADATA.id

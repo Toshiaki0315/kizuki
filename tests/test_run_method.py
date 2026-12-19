@@ -91,9 +91,9 @@ def test_errors_are_reported_as_json(tmp_path: Path, capsys, argv_tail, fragment
 
 def test_non_finite_scores_are_emitted_as_null(tmp_path: Path, capsys, monkeypatch):
     csv = _write_csv(tmp_path / "u.csv")
-    from methods.zscore import ZscoreDetector
+    from methods.registry import discover_methods
 
-    monkeypatch.setattr(ZscoreDetector, "score", lambda self, X: np.full(len(X), np.nan))
+    monkeypatch.setattr(discover_methods()["zscore"], "score", lambda self, X: np.full(len(X), np.nan))
     code, out = _run(["--method", "zscore", "--csv", str(csv)], capsys)
     assert code == 0
     assert out["scores"][0] is None

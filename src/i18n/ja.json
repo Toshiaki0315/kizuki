@@ -101,5 +101,16 @@
   "colParams": "パラメータ",
   "colError": "エラー内容",
   "yes": "あり",
-  "no": "なし"
+  "no": "なし",
+  "setupTitle": "Python 環境のセットアップが必要です",
+  "setupIntro": "Kizuki の検知手法は Python スクリプト (methods/*.py) で動きます。スクリプトはアプリに同梱されていますが、実行する Python 環境はお使いの Mac に用意する必要があります。",
+  "setupReason": "状態",
+  "setupStep1": "「ターミナル」アプリを開きます。",
+  "setupStep2": "次のコマンドを貼り付けて実行します (数分かかり、約200MBをダウンロードします)。",
+  "setupStep3": "「完了しました」と表示されたら、下の「再確認」を押します。",
+  "setupNote": "uv がインストールされていればそれを使い、なければ Python 3.10 以上 (例: brew install python@3.13) を使います。既存の Python 環境を使う場合は、環境変数 KIZUKI_PYTHON にその python のパスを指定してアプリを起動してください。",
+  "copy": "コピー",
+  "copied": "コピーしました",
+  "checkAgain": "再確認",
+  "checkingPython": "Python 環境を確認中..."
 }

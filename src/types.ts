@@ -89,3 +89,12 @@ export interface SampleFile {
   machine: string;
   kind: string;
 }
+
+/** Whether the user's Python environment can run the bundled scripts (Rust `python_status`). */
+export interface PythonStatus {
+  ready: boolean;
+  python: string;
+  version: string | null;
+  message: string | null;
+  setup_command: string;
+}

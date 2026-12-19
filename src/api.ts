@@ -1,9 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import type { ComparisonResult, MethodMetadata, SampleFile, Series } from "./types";
+import type { ComparisonResult, MethodMetadata, PythonStatus, SampleFile, Series } from "./types";
 
 /** Typed wrappers around the Rust commands in src-tauri/src/lib.rs. Rejections carry a readable message. */
 export const api = {
+  pythonStatus: () => invoke<PythonStatus>("python_status"),
   listMethods: () => invoke<MethodMetadata[]>("list_methods"),
   listSamples: () => invoke<SampleFile[]>("list_samples"),
   loadSeries: (path: string) => invoke<Series>("load_series", { path }),

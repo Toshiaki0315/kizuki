@@ -22,11 +22,13 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: methods/requirements.txt
+          cache-dependency-path: |
+            methods/requirements.txt
+            requirements-dev.txt
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r methods/requirements.txt
+          pip install -r requirements-dev.txt
       - name: Run pytest with coverage
         run: pytest tests/ --cov=methods --cov-report=term-missing
 

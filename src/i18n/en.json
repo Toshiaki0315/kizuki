@@ -101,5 +101,16 @@
   "colParams": "Parameters",
   "colError": "Error",
   "yes": "yes",
-  "no": "no"
+  "no": "no",
+  "setupTitle": "Python environment setup required",
+  "setupIntro": "Kizuki's detection methods are Python scripts (methods/*.py). The scripts ship with the app, but the Python environment that runs them has to be set up on your Mac.",
+  "setupReason": "Status",
+  "setupStep1": "Open the Terminal app.",
+  "setupStep2": "Paste and run this command (takes a few minutes and downloads about 200 MB).",
+  "setupStep3": "When it prints \"Done\", press \"Check again\" below.",
+  "setupNote": "The script uses uv if it is installed, otherwise Python 3.10+ (e.g. brew install python@3.13). To use an existing Python environment instead, start the app with KIZUKI_PYTHON set to its python executable.",
+  "copy": "Copy",
+  "copied": "Copied",
+  "checkAgain": "Check again",
+  "checkingPython": "Checking the Python environment..."
 }
