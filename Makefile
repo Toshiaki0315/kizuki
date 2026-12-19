@@ -1,6 +1,7 @@
 .PHONY: dev app dmg test test-py test-ts test-rs lint setup setup-py setup-js check-licenses clean-bundle
 
 BUNDLE_DIR := src-tauri/target/release/bundle
+VERSION := $(shell sed -n 's/^  "version": "\(.*\)",$$/\1/p' src-tauri/tauri.conf.json)
 
 # Install Node packages only when package.json / package-lock.json changed.
 node_modules/.package-lock.json: package.json $(wildcard package-lock.json)
@@ -26,10 +27,9 @@ app: setup-js
 	codesign --verify --verbose $(BUNDLE_DIR)/macos/Kizuki.app
 	@echo "Built: $(BUNDLE_DIR)/macos/Kizuki.app"
 
-# Build the distributable disk image.
-dmg: setup-js
-	npm run tauri build -- --bundles dmg
-	@ls -1 $(BUNDLE_DIR)/dmg/*.dmg
+# Build the distributable disk image (APFS, so Japanese script names keep the signed form).
+dmg: app
+	bash scripts/make_dmg.sh $(BUNDLE_DIR)/macos/Kizuki.app $(BUNDLE_DIR)/dmg/Kizuki_$(VERSION)_aarch64.dmg
 
 clean-bundle:
 	rm -rf $(BUNDLE_DIR)

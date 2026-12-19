@@ -27,8 +27,7 @@
   "bundle": {
     "active": true,
     "targets": [
-      "app",
-      "dmg"
+      "app"
     ],
     "category": "DeveloperTool",
     "icon": [

@@ -55,7 +55,7 @@ make dev
 | --- | --- | --- |
 | `make dev` | Vite のホットリロード付きで Tauri アプリを起動 | — |
 | `make app` | リリースビルドの `.app` を作成し、ad-hoc 署名を検証 | `src-tauri/target/release/bundle/macos/Kizuki.app` |
-| `make dmg` | 配布用ディスクイメージを作成 | `src-tauri/target/release/bundle/dmg/Kizuki_<version>_aarch64.dmg` |
+| `make dmg` | `.app` を作成後、配布用ディスクイメージを APFS 形式で作成し、DMG からコピーした `.app` の署名まで検証 (`scripts/make_dmg.sh`) | `src-tauri/target/release/bundle/dmg/Kizuki_<version>_aarch64.dmg` |
 | `make setup` | Python と Node の依存をまとめて導入 | — |
 | `make clean-bundle` | ビルド済みバンドルを削除 | — |
 
