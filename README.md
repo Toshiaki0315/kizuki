@@ -14,6 +14,26 @@ Kizuki is a local-first desktop tool for factory predictive maintenance PoCs and
 - **段階的データ接続ロードマップ**: CSV一括読み込み → DB接続 (PostgreSQL / TimescaleDB / SQLite / MySQL) → リアルタイム取得
 - **TDD & 高カバレッジ**: pytest / Vitest / cargo test
 
+## ダウンロードとインストール / Download & Install
+ビルド済みのアプリは [GitHub Releases](https://github.com/Toshiaki0315/kizuki/releases/latest) からダウンロードできます。開発環境は不要です。
+
+動作環境: Apple Silicon の Mac (macOS 11 以降)、Python 3.10 以上または [uv](https://docs.astral.sh/uv/)、初回セットアップ時のインターネット接続。
+
+1. [最新のリリース](https://github.com/Toshiaki0315/kizuki/releases/latest) の「Assets」から `Kizuki_<version>_aarch64.dmg` をダウンロードします。
+2. (任意) ダウンロードしたファイルが壊れていないか、リリースノートに書かれた SHA-256 と照合します。
+   ```bash
+   shasum -a 256 ~/Downloads/Kizuki_0.1.0_aarch64.dmg
+   ```
+3. DMG を開き、`Kizuki` を `Applications` (アプリケーション) フォルダへドラッグします。
+4. 初回起動: Apple の公証を受けていない (ad-hoc 署名) ため、そのままでは開けないと表示されます。
+   - Finder で Kizuki を右クリックして「開く」を選びます。
+   - それでも開けない場合 (macOS 15 以降など) は、一度起動を試したあと、「システム設定」→「プライバシーとセキュリティ」の下部にある「このまま開く」を押します。
+5. 初回起動時に「Python 環境のセットアップが必要です」と表示されます。表示されたコマンドを「コピー」し、「ターミナル」で実行します。「完了しました」と出たら、アプリの「再確認」を押します (詳しくは「[配布版の Python 環境](#配布版の-python-環境--python-for-the-distributed-app)」)。
+
+アンインストールするときは、`/Applications/Kizuki.app` と Python 環境のフォルダ `~/Library/Application Support/io.github.toshiaki0315.kizuki` を削除します。
+
+**English:** Download `Kizuki_<version>_aarch64.dmg` from the [latest release](https://github.com/Toshiaki0315/kizuki/releases/latest), open it and drag Kizuki to Applications. The app is ad-hoc signed and not notarized: right-click it and choose **Open**, or on newer macOS use **System Settings → Privacy & Security → Open Anyway** after the first attempt. On first launch, copy the setup command shown in the app, run it in Terminal, then press **Check again**.
+
 ## フォルダ構成 / Directory Structure
 ```text
 kizuki/
@@ -72,7 +92,7 @@ GUI は Python エンジンを `python -m methods.<module>` で呼び出しま�
 
 手法スクリプトのファイル名は、画面に表示される手法名（`METADATA.name_ja`）に `.py` を付けた名前です（例: `Zスコア法.py`、`局所外れ値因子 (LOF).py`）。スクリプトだけを他で流用するときも、どの手法か分かります。
 
-ad-hoc 署名のため Apple の公証は行っていません。他の Mac で初回起動するときは、Finder で右クリック →「開く」を選んでください。アプリアイコンの元画像は `src-tauri/icons/app-icon.svg` で、`npx tauri icon src-tauri/icons/app-icon.svg -o src-tauri/icons` を実行すると各サイズのアイコンを再生成できます。
+ad-hoc 署名のため Apple の公証は行っていません。他の Mac での初回起動方法は「[ダウンロードとインストール](#ダウンロードとインストール--download--install)」を参照してください。アプリアイコンの元画像は `src-tauri/icons/app-icon.svg` で、`npx tauri icon src-tauri/icons/app-icon.svg -o src-tauri/icons` を実行すると各サイズのアイコンを再生成できます。
 
 ## ライセンス / License
 MIT License（想定）。各依存ライブラリのライセンス確認手順は `SECURITY_AND_LICENSES.md` を参照してください。
