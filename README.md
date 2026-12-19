@@ -30,7 +30,7 @@ Kizuki is a local-first desktop tool for factory predictive maintenance PoCs and
 1. [最新のリリース](https://github.com/Toshiaki0315/kizuki/releases/latest) の「Assets」から `Kizuki_<version>_aarch64.dmg` をダウンロードします。
 2. (任意) ダウンロードしたファイルが壊れていないか、リリースノートに書かれた SHA-256 と照合します。
    ```bash
-   shasum -a 256 ~/Downloads/Kizuki_0.3.5_aarch64.dmg
+   shasum -a 256 ~/Downloads/Kizuki_0.3.6_aarch64.dmg
    ```
 3. DMG を開き、`Kizuki` を `Applications` (アプリケーション) フォルダへドラッグします。
 4. 初回起動: Apple の公証を受けていない (ad-hoc 署名) ため、そのままでは開けないと表示されます。
