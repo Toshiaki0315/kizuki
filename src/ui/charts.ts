@@ -4,6 +4,7 @@ import "uplot/dist/uPlot.min.css";
 import { indexAxis, markerSeries } from "../lib/chartData";
 import { formatNumber } from "../lib/format";
 import type { Segment } from "../lib/segments";
+import { normalizeView, panView, zoomView, type ViewRange } from "../lib/viewRange";
 import type { Label, Series, Thresholds } from "../types";
 
 export const COLORS = {
@@ -66,6 +67,61 @@ function drawSegments(u: uPlot, segments: Segment[]): void {
   ctx.restore();
 }
 
+/** The x range shared by both charts: read the current one and report changes made in a chart. */
+export interface ViewSync {
+  get(): ViewRange | null;
+  set(view: ViewRange | null): void;
+}
+
+const ZOOM_STEP = 1.25;
+
+/**
+ * Keeps a chart's x scale in step with the shared view.
+ * Drag-select and double-click (uPlot built-ins) and pinch / ⌘+scroll / horizontal swipes report
+ * their change through `sync.set`; `apply` moves this chart without reporting back.
+ */
+export function linkView(n: number, sync: ViewSync) {
+  let applying = false;
+  let chart: uPlot | null = null;
+  /** Run a chart update whose scale changes must not be reported as the user's. */
+  const quietly = (update: () => void) => {
+    applying = true;
+    try {
+      update();
+    } finally {
+      applying = false;
+    }
+  };
+  const apply = (view: ViewRange | null) => {
+    if (chart) quietly(() => chart?.setScale("x", view ?? { min: 0, max: Math.max(n - 1, 1) }));
+  };
+  const onScale = (u: uPlot, key: string) => {
+    if (key !== "x" || applying || !chart) return;
+    sync.set(normalizeView({ min: u.scales.x.min ?? 0, max: u.scales.x.max ?? n - 1 }, n));
+  };
+  const onWheel = (e: WheelEvent) => {
+    if (!chart) return;
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      const anchor = chart.posToVal(e.offsetX, "x");
+      sync.set(zoomView(sync.get(), n, e.deltaY > 0 ? ZOOM_STEP : 1 / ZOOM_STEP, anchor));
+    } else if (Math.abs(e.deltaX) > Math.abs(e.deltaY) && sync.get()) {
+      e.preventDefault();
+      sync.set(panView(sync.get(), n, e.deltaX / Math.max(chart.over.clientWidth, 1)));
+    }
+  };
+  return {
+    hook: onScale,
+    attach(u: uPlot) {
+      chart = u;
+      u.over.addEventListener("wheel", onWheel, { passive: false });
+      apply(sync.get());
+    },
+    apply,
+    quietly,
+  };
+}
+
 function observeWidth(container: HTMLElement, chart: uPlot, height: number): ResizeObserver {
   const ro = new ResizeObserver(() => chart.setSize({ width: Math.max(container.clientWidth, 200), height }));
   ro.observe(container);
@@ -74,6 +130,7 @@ function observeWidth(container: HTMLElement, chart: uPlot, height: number): Res
 
 export interface SignalChart {
   setLabels(labels: Label[] | null): void;
+  setView(view: ViewRange | null): void;
   redraw(): void;
   destroy(): void;
 }
@@ -89,9 +146,11 @@ export function createSignalChart(
   series: Series,
   overlay: Overlay,
   labels: SignalLabels,
+  sync: ViewSync,
   height = 230,
 ): SignalChart {
   const x = indexAxis(series.n_samples);
+  const link = linkView(series.n_samples, sync);
   const first = series.values[0];
   const ts = series.timestamps;
   const build = (labels: Label[] | null): uPlot.AlignedData => [
@@ -124,12 +183,15 @@ export function createSignalChart(
     hooks: {
       drawClear: [(u) => drawSegments(u, overlay.segments)],
       draw: [(u) => drawTrainBand(u, overlay, true)],
+      setScale: [link.hook],
     },
   };
   const chart = new uPlot(opts, build(null), container);
+  link.attach(chart);
   const ro = observeWidth(container, chart, height);
   return {
     setLabels: (labels) => chart.setData(build(labels), false),
+    setView: link.apply,
     redraw: () => chart.redraw(false, false),
     destroy: () => {
       ro.disconnect();
@@ -140,6 +202,7 @@ export function createSignalChart(
 
 export interface ScoreChart {
   redraw(): void;
+  setView(view: ViewRange | null): void;
   destroy(): void;
 }
 
@@ -186,8 +249,10 @@ export function createScoreChart(
   scores: Array<number | null>,
   timestamps: string[] | null,
   overlay: ScoreOverlay,
+  sync: ViewSync,
   height = 200,
 ): ScoreChart {
+  const link = linkView(scores.length, sync);
   const finite = scores.filter((s): s is number => s !== null);
   const opts: uPlot.Options = {
     width: Math.max(container.clientWidth, 200),
@@ -220,15 +285,21 @@ export function createScoreChart(
           drawThreshold(u, w, COLORS.warning, overlay.warningLabel(formatNumber(w)), "below");
         },
       ],
+      setScale: [link.hook],
     },
   };
   const data = [indexAxis(scores.length), scores] as uPlot.AlignedData;
   const chart = new uPlot(opts, data, container);
+  link.attach(chart);
   if (finite.length === 0) chart.redraw();
   const ro = observeWidth(container, chart, height);
   return {
-    // Threshold changes move the y-range too, so recompute scales instead of a plain repaint.
-    redraw: () => chart.setData(data, true),
+    // Threshold changes move the y-range too, so recompute scales (which resets x) and restore the view.
+    redraw: () => {
+      link.quietly(() => chart.setData(data, true));
+      link.apply(sync.get());
+    },
+    setView: link.apply,
     destroy: () => {
       ro.disconnect();
       chart.destroy();

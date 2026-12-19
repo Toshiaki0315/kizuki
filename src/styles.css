@@ -373,6 +373,22 @@ body {
   min-height: 60px;
 }
 
+.zoom-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 4px;
+}
+
+.zoom-bar .btn.small {
+  min-width: 30px;
+}
+
+.view-text {
+  margin-left: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
 .legend {
   display: flex;
   gap: 6px;

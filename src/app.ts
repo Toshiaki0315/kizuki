@@ -14,10 +14,11 @@ import { groupMethods } from "./lib/groups";
 import { coerceParam, formatParam } from "./lib/params";
 import { labelSegments, mergeSegments } from "./lib/segments";
 import { createStore } from "./lib/store";
+import { MIN_VIEW_POINTS, panView, sameView, zoomView, type ViewRange } from "./lib/viewRange";
 import { defaultReportName, htmlReport, pointsCsv, summaryCsv, type ReportInput, type ReportKind } from "./lib/report";
 import { adjustTrainPercents, percentToRatio, startToRatio, suggestedPercents, trainIndices, type TrainPercents } from "./lib/train";
 import type { Locale, MethodMetadata, MethodResult, MethodResultOk, PythonStatus, SampleFile, Series, Thresholds } from "./types";
-import { createScoreChart, createSignalChart, type ScoreChart, type ScoreOverlay, type SignalChart } from "./ui/charts";
+import { createScoreChart, createSignalChart, type ScoreChart, type ScoreOverlay, type SignalChart, type ViewSync } from "./ui/charts";
 import { clear, el } from "./ui/dom";
 import { buildGuideTab, buildMethodCard } from "./ui/guide";
 import { buildMatrixTable } from "./ui/matrix";
@@ -39,6 +40,8 @@ interface AppState {
   series: Series | null;
   train: TrainPercents;
   trainMode: TrainMode;
+  /** x range shown in both charts; null = the whole series. */
+  view: ViewRange | null;
   selected: string[];
   results: Record<string, MethodResult>;
   params: Record<string, Record<string, unknown>>;
@@ -61,6 +64,7 @@ const store = createStore<AppState>({
   series: null,
   train: DEFAULT_TRAIN,
   trainMode: "default",
+  view: null,
   selected: DEFAULT_SELECTION,
   results: {},
   params: {},
@@ -107,7 +111,7 @@ async function withBusy(message: string, task: () => Promise<void>): Promise<voi
 async function loadCsv(path: string): Promise<void> {
   await withBusy(t(store.get().locale, "loadingData"), async () => {
     const series = await api.loadSeries(path);
-    store.set({ csvPath: path, series, results: {}, overrides: {}, ...suggestedTrain(series) });
+    store.set({ csvPath: path, series, results: {}, overrides: {}, view: null, ...suggestedTrain(series) });
   });
 }
 
@@ -120,6 +124,22 @@ function setTrain(edit: Partial<TrainPercents>): void {
   const s = store.get();
   const train = adjustTrainPercents(s.train, edit);
   if (train.start !== s.train.start || train.end !== s.train.end) store.set({ train, trainMode: "manual" });
+}
+
+function setView(view: ViewRange | null): void {
+  if (!sameView(view, store.get().view)) store.set({ view });
+}
+
+const viewSync: ViewSync = { get: () => store.get().view, set: setView };
+
+function zoomBy(factor: number): void {
+  const s = store.get();
+  if (s.series) setView(zoomView(s.view, s.series.n_samples, factor));
+}
+
+function panBy(fraction: number): void {
+  const s = store.get();
+  if (s.series) setView(panView(s.view, s.series.n_samples, fraction));
 }
 
 async function runCompare(ids: string[]): Promise<void> {
@@ -244,6 +264,14 @@ const ui = {
   matrixTab: el("section", { class: "tab-body" }),
   guideTab: el("section", { class: "tab-body" }),
   signalTitle: el("h3", { class: "chart-title" }),
+  zoomBar: el("div", { class: "zoom-bar" }),
+  zoomIn: el("button", { class: "btn small", text: "＋" }),
+  zoomOut: el("button", { class: "btn small", text: "－" }),
+  panLeft: el("button", { class: "btn small", text: "◀" }),
+  panRight: el("button", { class: "btn small", text: "▶" }),
+  zoomReset: el("button", { class: "btn small" }),
+  viewText: el("span", { class: "small view-text" }),
+  zoomHint: el("span", { class: "muted small" }),
   legend: el("div", { class: "legend" }),
   signalChart: el("div", { class: "chart" }),
   scoreHeader: el("div", { class: "chart-header" }),
@@ -274,6 +302,12 @@ function buildLayout(): void {
   ui.trainEndSlider.addEventListener("input", onEnd);
   ui.trainEndNumber.addEventListener("change", onEnd);
   ui.trainReset.addEventListener("click", () => store.set(suggestedTrain(store.get().series)));
+  ui.zoomIn.addEventListener("click", () => zoomBy(0.5));
+  ui.zoomOut.addEventListener("click", () => zoomBy(2));
+  ui.panLeft.addEventListener("click", () => panBy(-0.5));
+  ui.panRight.addEventListener("click", () => panBy(0.5));
+  ui.zoomReset.addEventListener("click", () => setView(null));
+  ui.zoomBar.append(ui.zoomIn, ui.zoomOut, ui.panLeft, ui.panRight, ui.zoomReset, ui.viewText, el("div", { class: "spacer" }), ui.zoomHint);
 
   const header = el("header", { class: "topbar" }, [
     el("div", { class: "topbar-main" }, [
@@ -307,6 +341,7 @@ function buildLayout(): void {
   ui.signalTab.append(
     el("div", { class: "card" }, [
       el("div", { class: "chart-header" }, [ui.signalTitle, ui.legend]),
+      ui.zoomBar,
       ui.signalChart,
       ui.scoreHeader,
       ui.stale,
@@ -537,7 +572,7 @@ function renderSignal(s: AppState): void {
         time: t(L, "legendTime"),
         warning: t(L, "legendWarning"),
         anomaly: t(L, "legendAnomaly"),
-      });
+      }, viewSync);
       memo.delete("signalLabels");
     }
   }
@@ -573,12 +608,38 @@ function renderScore(s: AppState, r: MethodResultOk | null): void {
     scoreChart?.destroy();
     scoreChart = null;
     clear(ui.scoreChart);
-    if (r) scoreChart = createScoreChart(ui.scoreChart, r.scores, s.series?.timestamps ?? null, scoreOverlay);
+    if (r) scoreChart = createScoreChart(ui.scoreChart, r.scores, s.series?.timestamps ?? null, scoreOverlay, viewSync);
     else ui.scoreChart.append(el("div", { class: "placeholder", text: t(L, "scorePlaceholder") }));
   } else if (scoreChart && changed("scoreThr", [scoreOverlay.thresholds])) {
     scoreChart.redraw();
   }
   renderThresholdPanel(s, r);
+  renderZoomBar(s);
+}
+
+function renderZoomBar(s: AppState): void {
+  const L = s.locale;
+  const n = s.series?.n_samples ?? 0;
+  ui.zoomBar.classList.toggle("hidden", !s.series);
+  if (changed("view", [s.view, signalChart, scoreChart])) {
+    signalChart?.setView(s.view);
+    scoreChart?.setView(s.view);
+  }
+  const fmt = (v: number) => Math.round(v).toLocaleString("en-US");
+  ui.viewText.textContent = s.view
+    ? t(L, "viewRange", { a: fmt(s.view.min), b: fmt(s.view.max), pct: Math.max(1, Math.round(((s.view.max - s.view.min) / Math.max(n - 1, 1)) * 100)) })
+    : t(L, "viewAll", { n: n.toLocaleString("en-US") });
+  ui.zoomIn.title = t(L, "zoomIn");
+  ui.zoomOut.title = t(L, "zoomOut");
+  ui.panLeft.title = t(L, "panLeft");
+  ui.panRight.title = t(L, "panRight");
+  ui.zoomReset.textContent = t(L, "zoomReset");
+  ui.zoomHint.textContent = t(L, "zoomHint");
+  const narrowest = !!s.view && s.view.max - s.view.min <= MIN_VIEW_POINTS + 1e-6;
+  ui.zoomIn.disabled = !n || narrowest;
+  for (const b of [ui.zoomOut, ui.panLeft, ui.panRight, ui.zoomReset]) b.disabled = !s.view;
+  ui.panLeft.disabled ||= !!s.view && s.view.min <= 0;
+  ui.panRight.disabled ||= !!s.view && s.view.max >= n - 1;
 }
 
 function thresholdControl(
