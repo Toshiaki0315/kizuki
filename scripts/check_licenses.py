@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Kizuki: check the licenses of every dependency (`make check-licenses`).
 
-Python packages are those installed in the environment running this script, Node packages come from
-package-lock.json and Rust crates from `cargo metadata` (only those built for macOS on Apple
+Python packages are those requirements-dev.txt asks for and what they need in turn, as installed in
+the environment running this script (anything else installed there is not ours). Node packages come
+from package-lock.json and Rust crates from `cargo metadata` (only those built for macOS on Apple
 Silicon). Exits with 1 when one has a license that is not on the list below. Uses only the
 standard library, so nothing has to be installed for it.
 """
@@ -13,9 +14,9 @@ import json
 import re
 import subprocess
 import sys
-from importlib.metadata import distributions
+from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
-from typing import List, NamedTuple, Optional, Sequence, Tuple
+from typing import Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -107,9 +108,43 @@ def _python_license(meta) -> Optional[str]:
     return PYTHON_NAMES.get(text, text) or None
 
 
-def python_packages() -> List[Package]:
-    found = {Package("python", d.metadata["Name"], d.version, _python_license(d.metadata)) for d in distributions()}
-    return sorted(found, key=lambda p: p.name.lower())
+def _requirements(path: Path) -> List[str]:
+    """The requirements in a file and in those it includes with `-r`."""
+    found: List[str] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.split("#", 1)[0].strip()
+        if line.startswith("-r "):
+            found += _requirements(path.parent / line[3:].strip())
+        elif line:
+            found.append(line)
+    return found
+
+
+def python_packages(root: Path) -> List[Package]:
+    found: Dict[str, Package] = {}
+    seen: Set[Tuple[str, str]] = set()
+    # (requirement, extras asked for on the package that has it)
+    queue = [(r, "") for r in _requirements(root / "requirements-dev.txt")]
+    while queue:
+        requirement, asked = queue.pop()
+        named = re.match(r"([\w.-]+)\s*(?:\[([^\]]*)\])?", requirement)
+        if not named:
+            raise LookupError(f"cannot read the requirement {requirement!r}")
+        name, extras = re.sub(r"[-_.]+", "-", named[1]).lower(), named[2] or ""
+        marker = requirement.partition(";")[2]
+        only_with = re.search(r"""extra\s*==\s*["']([^"']+)""", marker)
+        if (only_with and only_with[1] not in re.split(r"\s*,\s*", asked)) or (name, extras) in seen:
+            continue
+        try:
+            dist = distribution(name)
+        except PackageNotFoundError:
+            if marker:  # for another system or Python version
+                continue
+            raise LookupError(f"{name} is not installed (run make setup-py)") from None
+        seen.add((name, extras))
+        found[name] = Package("python", dist.metadata["Name"], dist.version, _python_license(dist.metadata))
+        queue += [(r, extras) for r in dist.requires or []]
+    return sorted(found.values(), key=lambda p: p.name.lower())
 
 
 def node_packages(root: Path) -> List[Package]:
@@ -130,8 +165,8 @@ def rust_packages(root: Path) -> List[Package]:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     argparse.ArgumentParser(description="Check the licenses of every dependency").parse_args(argv)
     try:
-        packages = python_packages() + node_packages(ROOT) + rust_packages(ROOT)
-    except (OSError, subprocess.CalledProcessError) as exc:
+        packages = python_packages(ROOT) + node_packages(ROOT) + rust_packages(ROOT)
+    except (OSError, LookupError, subprocess.CalledProcessError) as exc:
         print(f"Could not list the dependencies: {exc}", file=sys.stderr)
         return 1
     problems, known = review(packages)
