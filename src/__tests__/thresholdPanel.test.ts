@@ -46,6 +46,22 @@ describe("buildThresholdPanel", () => {
     expect(panel.root.textContent).toContain("検知数: 1点 / 5");
   });
 
+  it("lets the parameters of a failed method be corrected and run again", () => {
+    const h = handlers();
+    const state = { result: null, methodName: "k近傍距離法", locale: "ja" as const, failedParams: { n_neighbors: 0 } };
+    const panel = buildThresholdPanel(state, h);
+    expect(panel.root.classList.contains("disabled")).toBe(false);
+    expect(panel.root.textContent).toContain("k近傍距離法");
+    const param = panel.root.querySelector<HTMLInputElement>("input[name=n_neighbors]") as HTMLInputElement;
+    expect([param.value, param.disabled]).toEqual(["0", false]);
+    // There are no scores, so the thresholds stay out of reach.
+    expect(inputs(panel.root).filter((i) => !i.classList.contains("param")).every((i) => i.disabled)).toBe(true);
+    const [update, reset] = buttons(panel.root).filter((b) => !b.closest(".thr-suggest"));
+    expect([update.disabled, reset.disabled]).toEqual([false, true]);
+    update.click();
+    expect(h.onUpdateParams).toHaveBeenCalledWith([param]);
+  });
+
   it("shows the evaluation against the ground truth when there is one", () => {
     const panel = buildThresholdPanel({ result: ok("zscore"), methodName: "Zスコア法", locale: "ja" }, handlers());
     const line = panel.root.querySelector(".thr-eval") as HTMLElement;

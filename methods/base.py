@@ -15,7 +15,12 @@ def compute_auto_thresholds(
     warning_sigma: float = 2.0,
     anomaly_sigma: float = 3.5,
 ) -> Dict[str, float]:
-    """Compute default warning and anomaly thresholds from normal training scores."""
+    """Compute default warning and anomaly thresholds from normal training scores.
+
+    A score equal to a threshold counts as reaching it, so when all training scores are the same
+    (a stopped machine, a set value) both thresholds are put just above that score: otherwise
+    every normal point would be flagged.
+    """
     scores = np.asarray(train_scores, dtype=float)
     scores = scores[np.isfinite(scores)]
     if scores.size == 0:
@@ -28,6 +33,11 @@ def compute_auto_thresholds(
 
     warning_thr = max(mean + warning_sigma * std, p95)
     anomaly_thr = max(mean + anomaly_sigma * std, p99)
+    # The smallest step that survives rounding to 6 decimals, relative for large scores.
+    step = 2e-6 * max(1.0, abs(mean))
+    if std < step:
+        warning_thr = float(np.max(scores)) + step
+        anomaly_thr = warning_thr + step
     if anomaly_thr <= warning_thr:
         anomaly_thr = warning_thr + max(std, 1e-6)
     return {
@@ -112,6 +122,10 @@ class AnomalyDetectorBase(ABC):
 
     METADATA: MethodMetadata
 
+    #: Where the normal training range starts in the data given to `score` (set by fit_and_detect).
+    #: Methods that carry a state from point to point start afresh there.
+    train_start_index_: int = 0
+
     def __init__(self, params: Optional[Dict[str, Any]] = None) -> None:
         merged = dict(self.METADATA.default_params)
         if params:
@@ -157,6 +171,7 @@ class AnomalyDetectorBase(ABC):
         split_idx = train_split_index(n_samples, train_ratio)
         start_idx = train_start_index(n_samples, train_start_ratio, split_idx)
         X_train = X_arr[start_idx:split_idx]
+        self.train_start_index_ = start_idx
 
         self.warm_up(X_arr.shape[1])
         t0 = time.perf_counter()

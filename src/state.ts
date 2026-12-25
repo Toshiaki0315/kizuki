@@ -109,6 +109,13 @@ export function activeResult(s: AppState): MethodResultOk | null {
   return r?.status === "ok" ? r : null;
 }
 
+/** The parameters a failed method ran with, so that a wrong one can be corrected; null unless it failed. */
+export function failedParams(s: AppState): Record<string, unknown> | null {
+  const id = s.active;
+  if (!id || s.results[id]?.status !== "error") return null;
+  return { ...s.methods.find((m) => m.id === id)?.default_params, ...s.params[id] };
+}
+
 /** The ground truth the methods are evaluated against: the CSV's labels, else the user's onset. */
 export function evaluationSetting(s: AppState): EvaluationSetting | null {
   const timestamps = s.series?.timestamps ?? null;

@@ -192,6 +192,42 @@ describe("offering the left work back", () => {
   });
 });
 
+describe("left work whose CSV cannot be read now", () => {
+  beforeEach(async () => {
+    // The left work's CSV is on a drive that is not connected; the samples load as usual.
+    const left = JSON.parse(parts([ok("iqr")]).work);
+    left.data = { ...left.data, path: "/Volumes/usb/a.csv", file_name: "a.csv" };
+    api.readRecovery.mockResolvedValue({ work: JSON.stringify(left), results: { iqr: recoveryResult(ok("iqr")) } });
+    api.askRecover.mockResolvedValue("復元する");
+    api.loadSeries.mockImplementation((path: string) => (path === CSV ? Promise.resolve(series) : Promise.reject(new Error("gone"))));
+    await work.boot();
+  });
+
+  it("says why, and that the work is kept for the next launch", () => {
+    expect(state.store.get().error).toContain("/Volumes/usb/a.csv");
+    expect(state.store.get().error).toContain("次の起動時");
+    expect(state.store.get().busy).toBeNull();
+  });
+
+  it("is not overwritten by new work", async () => {
+    set({ results: { zscore: ok("zscore") } });
+    await settle();
+    expect(api.saveRecoveryWork).not.toHaveBeenCalled();
+    expect(api.saveRecoveryResult).not.toHaveBeenCalled();
+    // The new work still counts as unsaved.
+    expect(api.setUnsaved).toHaveBeenLastCalledWith(true);
+  });
+
+  it("is still there after quitting or saving something else", async () => {
+    set({ results: { zscore: ok("zscore") } });
+    api.pickProjectSavePath.mockResolvedValue("/out/p.kizuki");
+    await expect(work.saveProject()).resolves.toBe(true);
+    await work.leaveIfConfirmed("quit");
+    expect(calls(api.leave)).toEqual(["quit"]);
+    expect(api.clearRecovery).not.toHaveBeenCalled();
+  });
+});
+
 describe("leaving unsaved work", () => {
   beforeEach(async () => {
     await work.boot();

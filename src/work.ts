@@ -63,7 +63,10 @@ let recoveryWritten: RecoveryMark | null = null;
 let recoveryTimer: ReturnType<typeof setTimeout> | null = null;
 /** Writes and removals run one after another, in the order they were asked for. */
 let recoveryQueue: Promise<void> = Promise.resolve();
-/** Not before the work left by the last run has been offered back: it must not be overwritten. */
+/**
+ * Whether the recovery folder is ours to write and clear. Not before the work left by the last run
+ * has been offered back, nor after it could not be restored (its CSV is away): it must stay.
+ */
 let recoveryReady = false;
 /** At most one write per this many ms while the work keeps changing. */
 export const RECOVERY_DELAY_MS = 1500;
@@ -132,13 +135,20 @@ export async function offerRecovery(): Promise<void> {
   if (recoveryChoice(answer, labels) === "restore") {
     // Compared with the freshly loaded sample, the restored work counts as unsaved until it is saved.
     const before = markWork(store.get());
+    let restored = false;
     await withBusy(t(L, "recovering"), async () => {
       await applyProject(project, t(L, "recovered"));
       savedWork = before;
       // The file holds this very work: saving it now removes the file, a change rewrites it.
       recoveryWritten = written(store.get());
       syncUnsaved(store.get());
+      restored = true;
     });
+    if (!restored) {
+      // Leave the folder alone for the rest of this run, so it is offered again on the next launch.
+      store.set({ error: `${store.get().error ?? ""} ${t(L, "recoverKept")}` });
+      return;
+    }
   } else {
     await dropRecovery();
   }
@@ -259,6 +269,6 @@ export async function applyProject(project: ProjectFile, opened: string): Promis
 export async function leaveIfConfirmed(request: LeaveRequest): Promise<void> {
   if (!(await confirmLeave())) return;
   // Saved or discarded on purpose: nothing to offer back on the next launch.
-  await dropRecovery();
+  if (recoveryReady) await dropRecovery();
   await api.leave(request);
 }

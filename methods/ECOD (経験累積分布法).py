@@ -33,9 +33,9 @@ class EcodDetector(AnomalyDetectorBase):
         eps = float(self.params["eps"])
         scores = np.zeros(len(X), dtype=float)
         for j, col in enumerate(self.sorted_cols_):
-            rank = np.searchsorted(col, X[:, j], side="right")
-            left_p = np.clip(rank / self.n_, eps, 1.0)
-            right_p = np.clip((self.n_ - rank + 1.0) / self.n_, eps, 1.0)
+            # Shares of the training values at most, and at least, as large as each point.
+            left_p = np.clip(np.searchsorted(col, X[:, j], side="right") / self.n_, eps, 1.0)
+            right_p = np.clip(1.0 - np.searchsorted(col, X[:, j], side="left") / self.n_, eps, 1.0)
             tail = np.minimum(left_p, right_p)
             scores += -np.log(tail)
         return scores

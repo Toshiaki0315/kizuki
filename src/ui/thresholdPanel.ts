@@ -10,6 +10,8 @@ export interface ThresholdPanelState {
   result: MethodResultOk | null;
   methodName: string | null;
   locale: Locale;
+  /** The parameters of a method that failed: there are no scores, but these can be corrected. */
+  failedParams?: Record<string, unknown> | null;
 }
 
 export interface ThresholdPanelHandlers {
@@ -126,17 +128,19 @@ export function buildThresholdPanel(state: ThresholdPanelState, handlers: Thresh
   const { result: r, locale: L } = state;
   const warning = control(state, "warning_threshold", handlers);
   const anomaly = control(state, "anomaly_threshold", handlers);
-  const params = Object.entries(r?.params ?? {}).map(([name, value]) =>
+  const values = r?.params ?? state.failedParams;
+  const params = Object.entries(values ?? {}).map(([name, value]) =>
     el("input", { class: "num param", attrs: { name, value: formatParam(value), title: name } }),
   );
   const update = el("button", { class: "btn small", text: t(L, "update"), on: { click: () => handlers.onUpdateParams(params) } });
   const reset = el("button", { class: "btn small ghost", text: t(L, "resetThresholds"), on: { click: () => handlers.onReset() } });
-  update.disabled = reset.disabled = !r;
+  update.disabled = !values;
+  reset.disabled = !r;
   const evalLine = el("div", { class: "small thr-eval hidden" });
   const suggest = suggestionBox(L, handlers);
-  const root = el("div", { class: `card threshold-card${r ? "" : " disabled"}` }, [
+  const root = el("div", { class: `card threshold-card${values ? "" : " disabled"}` }, [
     el("div", { class: "panel-title", text: t(L, "thresholdPanel") }),
-    el("div", { class: "muted small", text: r ? t(L, "thresholdTarget", { name: state.methodName ?? r.method_id }) : t(L, "thresholdDisabled") }),
+    el("div", { class: "muted small", text: values ? t(L, "thresholdTarget", { name: state.methodName ?? r?.method_id ?? "" }) : t(L, "thresholdDisabled") }),
     warning.root,
     anomaly.root,
     evalLine,

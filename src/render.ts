@@ -33,6 +33,7 @@ import {
   crossSelection,
   defaultOnset,
   evaluationSetting,
+  failedParams,
   fileName,
   metasById,
   methodOrder,
@@ -524,14 +525,17 @@ let thresholdPanel: ThresholdPanel | null = null;
 
 function renderThresholdPanel(s: AppState, r: MethodResultOk | null): void {
   const L = s.locale;
-  if (changed("thresholdPanel", [r, L, s.methods])) {
-    const meta = r ? metasById(s)[r.method_id] : undefined;
+  const failed = failedParams(s);
+  // Rebuilt for new parameters only after a failure: a result carries its own.
+  if (changed("thresholdPanel", [r, L, s.methods, failed && s.results[s.active ?? ""], failed && s.params])) {
+    const id = r || failed ? s.active : null;
+    const name = id ? (metasById(s)[id]?.name ?? s.results[id]?.name) : undefined;
     thresholdPanel = buildThresholdPanel(
-      { result: r, methodName: r ? localized(meta?.name ?? r.name, L) : null, locale: L },
+      { result: r, methodName: name ? localized(name, L) : null, locale: L, failedParams: failed },
       {
         onThreshold: (which, value) => r && setThreshold(r.method_id, which, value),
         onReset: () => r && resetThresholds(r.method_id),
-        onUpdateParams: (inputs) => r && updateParams(r.method_id, inputs),
+        onUpdateParams: (inputs) => id && updateParams(id, inputs),
       },
     );
     clear(ui.thresholdHost);

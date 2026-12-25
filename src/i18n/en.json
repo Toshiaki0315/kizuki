@@ -215,6 +215,7 @@
   "recovering": "Restoring the last work…",
   "recovered": "The last work was restored. Save it as a project to keep it.",
   "recoverFailed": "The last work could not be restored: {reason}",
+  "recoverKept": "That work is kept: put the CSV back and it can be restored on the next launch. Until then the work of this session is not backed up automatically, so save it as a project to keep it.",
   "crossAdd": "+ Add your own CSV…",
   "crossRemove": "Remove from the list (the file is kept)",
   "crossColHeldOut": "Chosen on the others",

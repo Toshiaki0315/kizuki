@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Series, TrainRangeSuggestion } from "../types";
-import { meta, ok } from "./fixtures";
+import { failed, meta, ok } from "./fixtures";
 
 type StateModule = typeof import("../state");
 let m: StateModule;
@@ -30,6 +30,13 @@ describe("selectors", () => {
     expect(m.orderedResults(s).map((r) => r.method_id)).toEqual(m.methodOrder(s).filter((id) => id in s.results));
     expect(m.activeResult(s)?.method_id).toBe("iqr");
     expect(m.activeResult({ ...s, active: null })).toBeNull();
+  });
+
+  it("give the parameters a failed method ran with, and nothing for one that worked", () => {
+    const s = { ...m.store.get(), methods: [meta("zscore"), meta("iqr")], results: { zscore: ok("zscore"), iqr: failed("iqr") }, params: { iqr: { k: -1 } } };
+    expect(m.failedParams({ ...s, active: "iqr" })).toEqual({ eps: 1e-6, k: -1 });
+    expect(m.failedParams({ ...s, active: "zscore" })).toBeNull();
+    expect(m.failedParams({ ...s, active: null })).toBeNull();
     expect(Object.keys(m.metasById(s))).toEqual(["zscore", "iqr"]);
   });
 

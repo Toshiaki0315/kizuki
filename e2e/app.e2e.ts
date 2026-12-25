@@ -413,6 +413,47 @@ test("work left unsaved when the app ends without asking is offered back on the 
   await expect(threshold).toHaveClass(/disabled/);
 });
 
+test("left work whose CSV is away is kept until it can be restored", async ({ app, backend }) => {
+  await app.locator(".method-picker button").click();
+  await expect.poll(() => backend.recovery?.results.zscore, { timeout: 10_000 }).toBeDefined();
+  // The CSV was on a drive that is not connected on the next launch.
+  const work = JSON.parse(backend.recoveryWork!);
+  work.data = { ...work.data, path: "/Volumes/usb/away.csv", file_name: "away.csv" };
+  backend.recoveryWork = JSON.stringify(work);
+  const left = backend.recovery;
+  backend.nextMessage = "復元する";
+  await app.reload();
+  await expect(app.locator(".banner").first()).toContainText("/Volumes/usb/away.csv");
+  await expect(app.locator(".banner").first()).toContainText("次の起動時");
+  // Neither new work nor quitting touches it.
+  await app.locator(".method-picker button").click();
+  await expect(app.locator(".threshold-card")).not.toHaveClass(/disabled/);
+  await app.waitForTimeout(2_000);
+  expect(backend.recovery).toEqual(left);
+  backend.nextMessage = "保存しない";
+  await backend.requestLeave(app, "quit");
+  await expect.poll(() => backend.left).toEqual(["quit"]);
+  expect(backend.recovery).toEqual(left);
+});
+
+test("a method that failed on a wrong parameter can be corrected in place", async ({ app }) => {
+  const update = app.locator('.threshold-card button:has-text("再計算")');
+  const neighbors = app.locator('.param[name="n_neighbors"]');
+  await app.locator(".method-select").selectOption("knn");
+  await app.locator(".method-picker button").click();
+  await expect(neighbors).toBeVisible();
+  const usual = await neighbors.inputValue();
+  await neighbors.fill("0");
+  await update.click();
+  await expect(app.locator(".chart .error-cell")).toContainText("n_neighbors");
+  await expect(neighbors).toHaveValue("0");
+  await neighbors.fill(usual);
+  await update.click();
+  await expect(app.locator(".chart .error-cell")).toHaveCount(0);
+  await expect(app.locator(".thr-control input[type=number]").first()).toBeEnabled();
+  await expect(neighbors).toHaveValue(usual);
+});
+
 test("quitting with Don't Save leaves nothing to restore", async ({ app, backend }) => {
   await app.locator(".method-picker button").click();
   await expect.poll(() => backend.recovery, { timeout: 10_000 }).not.toBeNull();

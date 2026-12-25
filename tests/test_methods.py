@@ -196,3 +196,86 @@ def test_kde_scores_repeated_values_once_with_the_same_result():
     detector = discover_methods()["kde"]().fit(X[:500])
     direct = -detector.model_.score_samples(detector.scaler_.transform(X))
     np.testing.assert_allclose(detector.score(X), direct, rtol=1e-12)
+
+
+#: MCD cannot be fitted to a constant range (its covariance is 0): it reports an error instead.
+#: The spectral residual works on the whole series at once, so a later change also reaches the
+#: first few points: its training scores are not all the same.
+CONSTANT_FITS = sorted(set(discover_methods()) - {"mcd", "spectral_residual"})
+
+
+@pytest.mark.parametrize("level", [0.0, 5.0, 0.1, 123456.7])
+@pytest.mark.parametrize("method_id", CONSTANT_FITS)
+def test_a_constant_training_range_is_not_flagged(method_id: str, level: float):
+    """A stopped machine or a set value: every training score is the same, and none is anomalous."""
+    X = np.full(400, level)
+    X[300:] = level + 4.0
+    res = discover_methods()[method_id]().fit_and_detect(X, train_ratio=0.5)
+    assert set(res["labels"][:200]) == {"normal"}
+    assert res["auto_thresholds"]["anomaly_threshold"] > res["auto_thresholds"]["warning_threshold"]
+
+
+#: Methods that see no difference between a constant training value and any other value.
+BLIND_TO_CONSTANT = {"isolation_forest"}
+
+
+@pytest.mark.parametrize("method_id", sorted(set(CONSTANT_FITS) - BLIND_TO_CONSTANT))
+def test_leaving_a_constant_level_is_still_detected(method_id: str):
+    X = np.full(400, 5.0)
+    X[300:] = 9.0
+    res = discover_methods()[method_id]().fit_and_detect(X, train_ratio=0.5)
+    assert "normal" not in res["labels"][300:]
+
+
+def test_ecod_scores_both_tails_alike():
+    train = np.linspace(-1, 1, 201).reshape(-1, 1)
+    low, high, middle = discover_methods()["ecod"]().fit(train).score(np.array([[-5.0], [5.0], [0.0]]))
+    assert low == pytest.approx(high)
+    assert middle < 1 < low
+
+
+def test_auto_thresholds_lie_above_equal_training_scores():
+    from methods.base import compute_auto_thresholds, evaluate_thresholds
+
+    for score in (0.0, 1.0, -15.0, 5.703782474656201, 1e6):
+        scores = np.full(100, score)
+        thr = compute_auto_thresholds(scores)
+        assert thr["anomaly_threshold"] > thr["warning_threshold"]
+        assert set(evaluate_thresholds(scores, **thr)) == {"normal"}
+        # The GUI compares the scores rounded to 6 decimals.
+        assert set(evaluate_thresholds(np.round(scores, 6), **thr)) == {"normal"}
+
+
+def test_cusum_starts_afresh_at_the_training_range():
+    """A warm-up before the training range must not stay in the sums: same result as without it."""
+    rng = np.random.default_rng(0)
+    X = rng.normal(0, 1, 10_000)
+    X[:1000] += np.linspace(20, 0, 1000)
+    X[7000:7300] += 4
+    cls = discover_methods()["cusum"]
+    res = cls().fit_and_detect(X, train_ratio=0.45, train_start_ratio=0.12)
+    cut = cls().fit_and_detect(X[1200:], train_ratio=3300 / 8800)
+    assert res["auto_thresholds"] == cut["auto_thresholds"]
+    np.testing.assert_allclose(res["scores"][1200:], cut["scores"])
+    assert res["labels"][7050:7300].count("normal") == 0
+    # The warm-up itself is scored too, and stands out.
+    assert res["labels"][200:1000].count("normal") == 0
+
+
+@pytest.mark.parametrize("scale", [1.0, 1e-3, 1e5])
+def test_hbos_scores_values_far_outside_the_training_range_as_rare(scale: float):
+    rng = np.random.default_rng(0)
+    X = rng.uniform(0, 1, 2000)
+    X[1500:1550] = 50
+    X[1600:1650] = -50
+    res = discover_methods()["hbos"]().fit_and_detect(X * scale, train_ratio=0.3)
+    assert set(res["labels"][1500:1550] + res["labels"][1600:1650]) == {"anomaly"}
+
+
+def test_hbos_keeps_values_just_outside_the_training_range_in_the_edge_bin():
+    """The training range rarely holds the very extremes: half a bin beyond them is still the edge."""
+    train = np.linspace(0, 1, 101).reshape(-1, 1)
+    detector = discover_methods()["hbos"](params={"n_bins": 10}).fit(train)
+    edge, near, far = detector.score(np.array([[1.0], [1.04], [1.06]]))
+    assert near == edge
+    assert far > edge + 5
