@@ -10,6 +10,7 @@ import plistlib
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -53,6 +54,9 @@ def test_the_window_has_a_minimum_size_the_layout_tests_use():
 
 # --- scripts/check_bundle.sh -------------------------------------------------------------
 
+#: The script reads the app's Info.plist with plutil. CI runs these in its macOS job (rust-tests).
+on_macos = pytest.mark.skipif(sys.platform != "darwin", reason="check_bundle.sh needs macOS (plutil)")
+
 
 def _fake_app(tmp_path: Path, version: str | None = None) -> Path:
     """A folder shaped like the built Kizuki.app, from the repository's own files."""
@@ -82,12 +86,14 @@ def _check(app: Path, stage: Path | None = None) -> subprocess.CompletedProcess[
     return subprocess.run(args, capture_output=True, text=True, cwd=ROOT)
 
 
+@on_macos
 def test_check_bundle_accepts_a_complete_app(tmp_path: Path):
     res = _check(_fake_app(tmp_path))
     assert res.returncode == 0, res.stderr
     assert "Bundle contents OK" in res.stdout
 
 
+@on_macos
 @pytest.mark.parametrize(
     "damage, message",
     [
@@ -106,12 +112,14 @@ def test_check_bundle_names_what_is_missing(tmp_path: Path, damage, message):
     assert message in res.stderr
 
 
+@on_macos
 def test_check_bundle_rejects_an_app_of_another_version(tmp_path: Path):
     res = _check(_fake_app(tmp_path, version="0.0.1"))
     assert res.returncode != 0
     assert "0.0.1" in res.stderr
 
 
+@on_macos
 def test_check_bundle_checks_the_dmg_folder_too(tmp_path: Path):
     app = _fake_app(tmp_path)
     stage = tmp_path / "stage"

@@ -85,6 +85,8 @@
   - CSP (画面で動くスクリプトの制限) を有効にし、Chromium と WebKit で確認 (`e2e/csp.e2e.ts`)
   - `make check-licenses` で依存パッケージのライセンスを実際に検査する (`scripts/check_licenses.py`)
   - 大きなプロジェクト (85MB) の保存で画面が止まる時間を測定: 約0.3秒 (書き込みと読み込みは画面と別の処理)
+- [x] CI の Python と TypeScript のジョブを Linux に移し、macOS のジョブを6つから3つに減らす (macOS のマシン不足で未実行のまま「失敗」になるのを防ぐ)。macOS が必要な配布物の検査のテストは Rust のジョブで実行
+- [x] 「全手法の実行」で最後の結果が画面に届かないおそれを調査: 実際の Tauri で500回以上試し、画面やアプリに負荷をかけても、完了の知らせが結果を追い越すことはなかったため変更なし
 
 ## Phase 3: DB 接続対応
 - [ ] DB接続設定 UI (macOS Keychain 連携)

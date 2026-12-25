@@ -13,9 +13,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Only what needs a Mac runs on one: GitHub has few macOS runners, and a job that gets none is
+# cancelled, which marks the whole run as failed.
 jobs:
   python-tests:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
@@ -39,7 +41,7 @@ jobs:
         run: pytest tests/ --cov=methods --cov-report=term-missing
 
   typescript-tests:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -76,6 +78,13 @@ jobs:
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: Run cargo test
         run: cargo test --locked
+      # python-tests runs on Linux and skips these: the bundle check uses macOS tools.
+      - name: Test the release checks
+        working-directory: .
+        run: |
+          python3 -m venv "$RUNNER_TEMP/release-tests"
+          "$RUNNER_TEMP/release-tests/bin/pip" install "pytest>=8.0.0"
+          "$RUNNER_TEMP/release-tests/bin/pytest" tests/test_release.py
 
   e2e-tests:
     runs-on: macos-latest
