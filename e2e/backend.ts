@@ -230,8 +230,7 @@ export class Backend {
   private cancel(): boolean {
     if (!this.streaming) return false;
     this.cancelled = true;
-    const pid = this.running?.pid;
-    if (pid) process.kill(-pid, "SIGKILL");
+    this.killRunning();
     return true;
   }
 
@@ -251,6 +250,17 @@ export class Backend {
   }
 
   dispose(): void {
-    if (this.running?.pid) process.kill(-this.running.pid, "SIGKILL");
+    this.killRunning();
+  }
+
+  /** Python may have ended already, with its last events still on their way to the page. */
+  private killRunning(): void {
+    const pid = this.running?.pid;
+    if (!pid) return;
+    try {
+      process.kill(-pid, "SIGKILL");
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ESRCH") throw e;
+    }
   }
 }
