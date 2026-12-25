@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from methods.data_loader import load_series, main
+from methods.data_loader import load_feature_matrix, load_series, main
 
 
 def _write(path: Path, text: str) -> Path:
@@ -96,3 +96,73 @@ def test_label_column_must_hold_only_zero_or_one(tmp_path: Path, values):
     csv = _write(tmp_path / "e.csv", f"value,label\n{rows}")
     with pytest.raises(ValueError, match="label"):
         load_series(csv)
+
+
+def test_shift_jis_csv_is_read(tmp_path: Path):
+    """Excel and many loggers on Japanese Windows write CP932, not UTF-8."""
+    csv = tmp_path / "sjis.csv"
+    csv.write_bytes("時刻,振動①\n2026-01-01 00:00:00,1.5\n2026-01-01 00:00:10,2.5\n".encode("cp932"))
+    s = load_series(csv)
+    assert s["feature_columns"] == ["振動①"]
+    assert s["timestamps"] == ["2026-01-01 00:00:00", "2026-01-01 00:00:10"]
+    assert load_feature_matrix(csv)[0].ravel().tolist() == [1.5, 2.5]
+
+
+def test_utf8_with_a_byte_order_mark_is_read(tmp_path: Path):
+    csv = tmp_path / "bom.csv"
+    csv.write_bytes("時刻,振動\n1,1.5\n2,2.5\n".encode("utf-8-sig"))
+    assert load_series(csv)["feature_columns"] == ["振動"]
+
+
+def test_unknown_encoding_says_which_ones_are_read(tmp_path: Path):
+    csv = tmp_path / "bad.csv"
+    csv.write_bytes("température\n1\n".encode("latin-1") + b"\x81\n")
+    with pytest.raises(ValueError, match="UTF-8.*Shift_JIS"):
+        load_series(csv)
+
+
+@pytest.mark.parametrize("name", ["時刻", "日時", "タイムスタンプ", "測定日時"])
+def test_japanese_time_columns_are_not_features(tmp_path: Path, name: str):
+    s = load_series(_write(tmp_path / "t.csv", f"{name},振動\n1,1.5\n2,2.5\n"))
+    assert s["feature_columns"] == ["振動"]
+    assert s["timestamps"] == ["1", "2"]
+
+
+@pytest.mark.parametrize("names", ["日付,時刻", "date,time"])
+def test_date_and_time_in_two_columns_make_one_timestamp(tmp_path: Path, names: str):
+    s = load_series(_write(tmp_path / "dt.csv", f"{names},v\n2026-01-01,00:00:00,1\n2026-01-01,00:00:10,2\n"))
+    assert s["timestamps"] == ["2026-01-01 00:00:00", "2026-01-01 00:00:10"]
+
+
+@pytest.mark.parametrize("numbers", [(0, 1, 2), (3, 7, 8)])
+def test_an_unnamed_row_number_column_is_not_a_feature(tmp_path: Path, numbers):
+    """What pandas writes with to_csv(); a filtered frame leaves gaps in it."""
+    rows = "".join(f"{n},{v}\n" for n, v in zip(numbers, (1.5, 0.5, 2.5)))
+    assert load_series(_write(tmp_path / "i.csv", f",v\n{rows}"))["feature_columns"] == ["v"]
+
+
+def test_an_unnamed_column_of_measurements_stays_a_feature(tmp_path: Path):
+    s = load_series(_write(tmp_path / "u.csv", ",v\n0.3,1\n0.1,2\n0.2,3\n"))
+    assert s["feature_columns"] == ["Unnamed: 0", "v"]
+
+
+def test_a_text_cell_in_a_sensor_column_is_an_error(tmp_path: Path):
+    """The column used to disappear without a word."""
+    csv = _write(tmp_path / "e.csv", "a,b\n1,1\n2,2\n3,ERR\n4,4\n5,---\n")
+    with pytest.raises(ValueError, match=r"Column 'b'.*2 .*'ERR'.*row 3"):
+        load_series(csv)
+    with pytest.raises(ValueError, match="Column 'b'"):
+        load_feature_matrix(csv)
+
+
+def test_text_columns_are_still_skipped(tmp_path: Path):
+    s = load_series(_write(tmp_path / "x.csv", "machine,lot,a\nM1,A1,1\nM1,12,2\nM1,A3,3\n"))
+    assert s["feature_columns"] == ["a"]
+
+
+def test_fingerprint_tells_the_same_values_from_others(tmp_path: Path):
+    text = "timestamp,a,b\n1,1.0,2.0\n2,3.0,4.0\n"
+    first = load_series(_write(tmp_path / "a.csv", text))["fingerprint"]
+    assert first == load_series(_write(tmp_path / "b.csv", text.replace("1.0", "1.00")))["fingerprint"]
+    assert first != load_series(_write(tmp_path / "c.csv", text.replace("3.0", "3.1")))["fingerprint"]
+    assert first != load_series(_write(tmp_path / "d.csv", "a,b\n1.0,3.0\n2.0,4.0\n"))["fingerprint"]

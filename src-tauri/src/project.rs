@@ -2,9 +2,11 @@
 
 use std::path::Path;
 
+use crate::files::write_atomically;
+
 pub const EXTENSION: &str = "kizuki";
 
-/// Larger files are refused: a project with every method's scores stays far below this.
+/// Larger files are refused, both when saving (it could not be opened again) and when reading: a project with every method's scores stays far below this.
 pub const MAX_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Only absolute `.kizuki` paths inside an existing folder are accepted.
@@ -28,9 +30,18 @@ pub fn validate_project_path(path: &Path) -> Result<(), String> {
     }
 }
 
+/// Replaces an existing project only once the new one is written in full.
 pub fn save_project(path: &Path, contents: &str) -> Result<(), String> {
     validate_project_path(path)?;
-    std::fs::write(path, contents).map_err(|e| format!("Cannot write {}: {e}", path.display()))
+    if contents.len() as u64 > MAX_BYTES {
+        return Err(format!(
+            "The project is too large to be opened again ({} MB, limit {} MB), so it was not saved: {}",
+            contents.len() / (1024 * 1024),
+            MAX_BYTES / (1024 * 1024),
+            path.display()
+        ));
+    }
+    write_atomically(path, contents)
 }
 
 pub fn read_project(path: &Path) -> Result<String, String> {
@@ -71,6 +82,25 @@ mod tests {
             read_project(&path).unwrap(),
             r#"{"format":"kizuki-project"}"#
         );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_failed_save_leaves_the_previous_file_whole() {
+        let dir = temp_dir("failed");
+        let path = dir.join("a.kizuki");
+        save_project(&path, "old").unwrap();
+        // Larger than read_project accepts: refused before anything is written.
+        let err = save_project(&path, &"x".repeat(MAX_BYTES as usize + 1)).unwrap_err();
+        assert!(err.contains("too large"), "{err}");
+        assert_eq!(read_project(&path).unwrap(), "old");
+        // No room for a new file (a folder that cannot be written): the old one stays as well.
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
+        let result = save_project(&path, "new");
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(result.unwrap_err().contains("Cannot write"));
+        assert_eq!(read_project(&path).unwrap(), "old");
         fs::remove_dir_all(dir).unwrap();
     }
 

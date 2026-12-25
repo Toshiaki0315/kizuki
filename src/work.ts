@@ -167,7 +167,7 @@ export async function confirmLeave(): Promise<boolean> {
   const labels = { save: t(L, "unsavedSave"), discard: t(L, "unsavedDiscard"), cancel: t(L, "unsavedCancel") };
   const answer = await api.askUnsaved(t(L, "unsavedMessage"), t(L, "unsavedTitle"), labels).catch(() => "Cancel");
   const choice = leaveChoice(answer, labels);
-  if (choice === "save") return saveProject();
+  if (choice === "save") return saveProject({ whileBusy: true });
   return choice === "discard";
 }
 
@@ -191,10 +191,13 @@ export function projectOf(s: AppState): ProjectFile | null {
   });
 }
 
-/** Save the work as a project; true once it is written. */
-export async function saveProject(): Promise<boolean> {
+/**
+ * Save the work as a project; true once it is written. While something is running this is off,
+ * except when leaving (`whileBusy`): then what is there so far is saved.
+ */
+export async function saveProject({ whileBusy = false } = {}): Promise<boolean> {
   const s = store.get();
-  if (!s.csvPath || !s.series || s.busy) return false;
+  if (!s.csvPath || !s.series || (s.busy && !whileBusy)) return false;
   const L = s.locale;
   try {
     const path = await api.pickProjectSavePath(defaultProjectName(s.csvPath), t(L, "projectFilter"));

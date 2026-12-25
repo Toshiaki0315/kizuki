@@ -21,15 +21,12 @@ class McdDetector(AnomalyDetectorBase):
         cons_en=['Computationally heavy for large/high-D data', 'Assumes unimodal Gaussian normal data'],
         highlight_ja='汚れた学習データに頑健',
         highlight_en='Robust to contaminated training data',
-        default_params={'contamination': 0.01, 'random_state': 42},
+        default_params={'random_state': 42},
     )
 
     def fit(self, X_train: np.ndarray):
         from sklearn.covariance import EllipticEnvelope
-        self.model_ = EllipticEnvelope(
-            contamination=float(self.params["contamination"]),
-            random_state=int(self.params["random_state"]),
-        )
+        self.model_ = EllipticEnvelope(random_state=int(self.params["random_state"]))
         self.model_.fit(X_train)
         return self
 

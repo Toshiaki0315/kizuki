@@ -93,6 +93,8 @@ export interface Series {
   train_range?: TrainRangeSuggestion;
   /** 0/1 labels from the CSV's label column (used only to evaluate methods); null or missing when there is none. */
   ground_truth?: { column: string; labels: number[] } | null;
+  /** Stands for the sensor values, to tell later whether they are still the same. */
+  fingerprint?: string;
 }
 
 export interface SampleFile {

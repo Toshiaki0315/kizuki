@@ -128,8 +128,8 @@ class AnomalyDetectorBase(ABC):
 
     def __init__(self, params: Optional[Dict[str, Any]] = None) -> None:
         merged = dict(self.METADATA.default_params)
-        if params:
-            merged.update(params)
+        # Unknown names are left out: a project saved by an earlier version may still have some.
+        merged.update({name: value for name, value in (params or {}).items() if name in merged})
         self.params = merged
 
     @abstractmethod

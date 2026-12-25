@@ -172,7 +172,7 @@
   "projectOpened": "プロジェクトを開きました: {name}",
   "projectCsvMissing": "プロジェクトのCSVが見つかりません: {path}",
   "projectInvalid": "プロジェクトファイルを開けません ({reason})。",
-  "projectDataChanged": "CSVの行数または列が保存時と違うため、実行結果と閾値の調整は読み込みませんでした。",
+  "projectDataChanged": "CSVの内容 (行数・列・値) が保存時と違うため、実行結果と閾値の調整は読み込みませんでした。",
   "loadingProject": "プロジェクトを読み込み中…",
   "suggestThreshold": "正解に合わせた参考値: {name} {value} (F1 {f1})",
   "suggestEventThreshold": "区間 F1 で選ぶと: {name} {value} (区間 F1 {f1})",

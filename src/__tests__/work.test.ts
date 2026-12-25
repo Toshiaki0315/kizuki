@@ -252,6 +252,21 @@ describe("leaving unsaved work", () => {
     expect(calls(api.saveProject)).toEqual(["/out/a.kizuki"]);
   });
 
+  it("saves what is there when asked to while a method is running, and then quits", async () => {
+    set({ busy: "running" });
+    api.askUnsaved.mockResolvedValue("保存…");
+    api.pickProjectSavePath.mockResolvedValue("/out/a.kizuki");
+    await work.leaveIfConfirmed("quit");
+    expect(Object.keys(JSON.parse(api.saveProject.mock.calls[0][1]).results)).toEqual(["zscore"]);
+    expect(calls(api.leave)).toEqual(["quit"]);
+  });
+
+  it("saving from the menu still waits for the run to end", async () => {
+    set({ busy: "running" });
+    await expect(work.saveProject()).resolves.toBe(false);
+    expect(api.pickProjectSavePath).not.toHaveBeenCalled();
+  });
+
   it("quits only when confirmed, removing the left work first", async () => {
     api.askUnsaved.mockResolvedValueOnce("キャンセル").mockResolvedValueOnce("保存しない");
     await work.leaveIfConfirmed("quit");

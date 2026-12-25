@@ -21,14 +21,13 @@ class IsolationForestDetector(AnomalyDetectorBase):
         cons_en=['Can miss local density anomalies', 'Slightly sensitive to random seed'],
         highlight_ja='高速・多変量対応',
         highlight_en='Fast and multivariate',
-        default_params={'n_estimators': 100, 'contamination': 0.01, 'random_state': 42},
+        default_params={'n_estimators': 100, 'random_state': 42},
     )
 
     def fit(self, X_train: np.ndarray):
         from sklearn.ensemble import IsolationForest
         self.model_ = IsolationForest(
             n_estimators=int(self.params["n_estimators"]),
-            contamination=float(self.params["contamination"]),
             random_state=int(self.params["random_state"]),
         ).fit(X_train)
         return self

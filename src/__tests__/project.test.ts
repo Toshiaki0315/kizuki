@@ -103,6 +103,15 @@ describe("project files", () => {
     expect(matchesSeries(p, { ...series, feature_columns: ["other"] })).toBe(false);
   });
 
+  it("does not take the results of other values of the same shape", () => {
+    const p = parseProject(JSON.stringify(buildProject({ ...input, series: { ...series, fingerprint: "aa" } })));
+    expect(p.data.fingerprint).toBe("aa");
+    expect(matchesSeries(p, { ...series, fingerprint: "aa" })).toBe(true);
+    expect(matchesSeries(p, { ...series, fingerprint: "bb" })).toBe(false);
+    // Saved before there were fingerprints: only the shape can be compared.
+    expect(matchesSeries(parseProject(JSON.stringify(buildProject(input))), { ...series, fingerprint: "bb" })).toBe(true);
+  });
+
   it("looks for the CSV where it was, then among the samples with the same name", () => {
     const p = parseProject(JSON.stringify(buildProject(input)));
     const samples: SampleFile[] = [{ path: "/app/samples/press.csv", file_name: "press.csv", machine: "m", kind: "k" }];

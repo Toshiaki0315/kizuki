@@ -18,7 +18,7 @@ export interface ProjectFile {
   format: typeof PROJECT_FORMAT;
   version: number;
   saved_at: string;
-  data: { path: string; file_name: string; n_samples: number; feature_columns: string[] };
+  data: { path: string; file_name: string; n_samples: number; feature_columns: string[]; /** Missing in files of earlier versions. */ fingerprint?: string };
   train: TrainPercents & { mode: TrainMode };
   truth: { onset: number | null };
   eval_level: DetectLevel;
@@ -52,7 +52,6 @@ export function withoutLabels(r: MethodResult): MethodResult {
   return rest as MethodResult;
 }
 
-
 export function buildProject(p: ProjectInput): ProjectFile {
   return {
     format: PROJECT_FORMAT,
@@ -63,6 +62,7 @@ export function buildProject(p: ProjectInput): ProjectFile {
       file_name: fileName(p.csvPath),
       n_samples: p.series.n_samples,
       feature_columns: p.series.feature_columns,
+      fingerprint: p.series.fingerprint,
     },
     train: { ...p.train, mode: p.trainMode },
     truth: { onset: p.truthOnset },
@@ -130,6 +130,7 @@ export function projectFrom(raw: unknown): ProjectFile {
       file_name: typeof data.file_name === "string" ? data.file_name : fileName(data.path),
       n_samples: num(data.n_samples, 0),
       feature_columns: Array.isArray(data.feature_columns) ? data.feature_columns.map(String) : [],
+      fingerprint: typeof data.fingerprint === "string" ? data.fingerprint : undefined,
     },
     train: { start, end, mode },
     truth: { onset },
@@ -141,9 +142,13 @@ export function projectFrom(raw: unknown): ProjectFile {
   };
 }
 
-/** True when the CSV read now has the same shape as when the project was saved (results still fit). */
+/**
+ * True when the CSV read now holds the same values as when the project was saved (results still
+ * fit). A project saved without a fingerprint can only be compared by its shape.
+ */
 export function matchesSeries(p: ProjectFile, series: Series): boolean {
-  const cols = p.data.feature_columns;
+  const { feature_columns: cols, fingerprint } = p.data;
+  if (fingerprint && series.fingerprint && fingerprint !== series.fingerprint) return false;
   return p.data.n_samples === series.n_samples && cols.length === series.feature_columns.length && cols.every((c, i) => c === series.feature_columns[i]);
 }
 

@@ -1,3 +1,4 @@
+mod files;
 mod leave;
 mod menu;
 mod project;
@@ -129,13 +130,14 @@ fn save_report(path: String, contents: String) -> Result<(), String> {
     report::save_report(Path::new(&path), &contents)
 }
 
+/// Async, like `read_project`: a large project must not hold up the window while it is written.
 #[tauri::command]
-fn save_project(path: String, contents: String) -> Result<(), String> {
+async fn save_project(path: String, contents: String) -> Result<(), String> {
     project::save_project(Path::new(&path), &contents)
 }
 
 #[tauri::command]
-fn read_project(path: String) -> Result<String, String> {
+async fn read_project(path: String) -> Result<String, String> {
     project::read_project(Path::new(&path))
 }
 

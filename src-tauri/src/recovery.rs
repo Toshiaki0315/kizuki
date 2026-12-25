@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::files::write_atomically;
 use crate::project::MAX_BYTES;
 
 pub const DIR_NAME: &str = "recovery";
@@ -44,9 +45,8 @@ fn result_path(dir: &Path, method_id: &str) -> Result<PathBuf, String> {
     Ok(dir.join(RESULTS_DIR).join(format!("{method_id}.json")))
 }
 
-/// Write next to the file first and then rename it, so a crash half way leaves the previous
-/// version whole rather than a broken one.
-fn write_atomically(path: &Path, contents: &str) -> Result<(), String> {
+/// A crash half way leaves the previous version whole (see files.rs).
+fn write_part(path: &Path, contents: &str) -> Result<(), String> {
     if contents.len() as u64 > MAX_BYTES {
         return Err(format!(
             "Recovery data is too large ({} MB)",
@@ -55,17 +55,15 @@ fn write_atomically(path: &Path, contents: &str) -> Result<(), String> {
     }
     let folder = path.parent().unwrap_or(Path::new("."));
     fs::create_dir_all(folder).map_err(|e| format!("Cannot create {}: {e}", folder.display()))?;
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, contents).map_err(|e| format!("Cannot write {}: {e}", tmp.display()))?;
-    fs::rename(&tmp, path).map_err(|e| format!("Cannot write {}: {e}", path.display()))
+    write_atomically(path, contents)
 }
 
 pub fn write_work(dir: &Path, contents: &str) -> Result<(), String> {
-    write_atomically(&dir.join(WORK_FILE), contents)
+    write_part(&dir.join(WORK_FILE), contents)
 }
 
 pub fn write_result(dir: &Path, method_id: &str, contents: &str) -> Result<(), String> {
-    write_atomically(&result_path(dir, method_id)?, contents)
+    write_part(&result_path(dir, method_id)?, contents)
 }
 
 pub fn remove_result(dir: &Path, method_id: &str) -> Result<(), String> {

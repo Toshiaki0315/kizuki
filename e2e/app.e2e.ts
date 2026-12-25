@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isRunning, SAMPLES, SETUP_COMMAND } from "./backend";
 import { expect, openApp, test } from "./fixtures";
@@ -452,6 +452,41 @@ test("a method that failed on a wrong parameter can be corrected in place", asyn
   await expect(app.locator(".chart .error-cell")).toHaveCount(0);
   await expect(app.locator(".thr-control input[type=number]").first()).toBeEnabled();
   await expect(neighbors).toHaveValue(usual);
+});
+
+test("quitting during a run can still save what is done", async ({ app, backend }) => {
+  backend.streamDelayMs = 1_000;
+  await app.locator(tab("手法比較マトリクス")).click();
+  await app.locator(runAllButton).click();
+  await expect(app.locator(".data-table.matrix tbody tr").first()).toBeVisible();
+  backend.nextMessage = "保存…";
+  backend.nextSave = join(backend.outDir, "half.kizuki");
+  await backend.requestLeave(app, "quit");
+  await expect.poll(() => backend.left).toEqual(["quit"]);
+  const saved = JSON.parse(readFileSync(backend.nextSave, "utf8"));
+  expect(Object.keys(saved.results).length).toBeGreaterThan(0);
+  expect(saved.data.fingerprint).toMatch(/^[0-9a-f]{16}$/);
+});
+
+test("a project does not bring back results of a CSV whose values changed", async ({ app, backend }) => {
+  const csv = join(backend.outDir, "line.csv");
+  const write = (shift: number) => writeFileSync(csv, `value\n${Array.from({ length: 200 }, (_, i) => Math.sin(i) + shift).join("\n")}\n`);
+  write(0);
+  backend.nextOpen = csv;
+  await app.locator('button:has-text("CSVを開く…")').click();
+  await expect(app.locator(".chart-title").first()).toContainText("line");
+  await app.locator(".method-picker button").click();
+  await expect(app.locator(".threshold-card")).not.toHaveClass(/disabled/);
+  const project = join(backend.outDir, "line.kizuki");
+  backend.nextSave = project;
+  await app.locator('button:has-text("プロジェクトを保存…")').click();
+  await expect(app.locator(".banner.info")).toContainText("保存しました");
+  // Overwritten with as many rows, but other values.
+  write(1);
+  backend.nextOpen = project;
+  await app.locator('button:has-text("プロジェクトを開く…")').click();
+  await expect(app.locator(".banner.info")).toContainText("保存時と違う");
+  await expect(app.locator(".threshold-card")).toHaveClass(/disabled/);
 });
 
 test("quitting with Don't Save leaves nothing to restore", async ({ app, backend }) => {

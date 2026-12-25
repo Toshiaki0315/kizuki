@@ -21,7 +21,7 @@ class LofDetector(AnomalyDetectorBase):
         cons_en=['Slow neighbor search on large data', 'Degrades in very high dimensions'],
         highlight_ja='局所密度の変化に強い',
         highlight_en='Sensitive to local density',
-        default_params={'n_neighbors': 20, 'contamination': 0.01},
+        default_params={'n_neighbors': 20},
     )
 
     def fit(self, X_train: np.ndarray):
@@ -30,11 +30,7 @@ class LofDetector(AnomalyDetectorBase):
         self.scaler_ = StandardScaler().fit(X_train)
         Xs = self.scaler_.transform(X_train)
         n_nb = min(int(self.params["n_neighbors"]), max(2, len(Xs) - 1))
-        self.model_ = LocalOutlierFactor(
-            n_neighbors=n_nb,
-            contamination=float(self.params["contamination"]),
-            novelty=True,
-        ).fit(Xs)
+        self.model_ = LocalOutlierFactor(n_neighbors=n_nb, novelty=True).fit(Xs)
         return self
 
     def score(self, X: np.ndarray) -> np.ndarray:

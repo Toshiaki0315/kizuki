@@ -279,3 +279,27 @@ def test_hbos_keeps_values_just_outside_the_training_range_in_the_edge_bin():
     edge, near, far = detector.score(np.array([[1.0], [1.04], [1.06]]))
     assert near == edge
     assert far > edge + 5
+
+
+@pytest.mark.parametrize("small", [1.0, 1e-3, 1e-6])
+def test_mahalanobis_weighs_features_of_any_size_alike(small: float):
+    """The regularisation must not drown a sensor whose values are small (vibration beside a load)."""
+    rng = np.random.default_rng(0)
+    X = np.c_[rng.normal(0, small, 3000), rng.normal(0, 100, 3000)]
+    X[2000:2100, 0] += 20 * small
+    res = discover_methods()["mahalanobis"]().fit_and_detect(X)
+    assert set(res["labels"][2000:2100]) == {"anomaly"}
+
+
+@pytest.mark.parametrize("method_id", sorted(discover_methods()))
+def test_every_parameter_offered_does_something(method_id: str):
+    """`contamination` only moves scikit-learn's own cut-off, which Kizuki does not use."""
+    assert "contamination" not in discover_methods()[method_id].METADATA.default_params
+
+
+def test_parameters_a_method_does_not_have_are_left_out():
+    """A project saved by an earlier version may still name one."""
+    rng = np.random.default_rng(0)
+    detector = discover_methods()["lof"](params={"n_neighbors": 5, "contamination": 0.2})
+    assert detector.params == {"n_neighbors": 5}
+    assert detector.fit_and_detect(rng.normal(0, 1, 200))["params"] == {"n_neighbors": 5}

@@ -172,7 +172,7 @@
   "projectOpened": "Opened project: {name}",
   "projectCsvMissing": "The project's CSV was not found: {path}",
   "projectInvalid": "Cannot open the project file ({reason}).",
-  "projectDataChanged": "The CSV's rows or columns differ from when the project was saved, so its results and threshold adjustments were not loaded.",
+  "projectDataChanged": "The CSV (its rows, columns or values) differs from when the project was saved, so its results and threshold adjustments were not loaded.",
   "loadingProject": "Loading project…",
   "suggestThreshold": "Best fit to the ground truth: {name} {value} (F1 {f1})",
   "suggestEventThreshold": "By period F1: {name} {value} (period F1 {f1})",
