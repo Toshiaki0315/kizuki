@@ -436,6 +436,16 @@ test("left work whose CSV is away is kept until it can be restored", async ({ ap
   expect(backend.recovery).toEqual(left);
 });
 
+test("an emptied number field gets its value back", async ({ app }) => {
+  const start = app.locator(".train-card input[type=number]").first();
+  await start.fill("4");
+  await start.press("Enter");
+  await expect(app.locator(".train-badge")).toHaveText("手動");
+  await start.fill("");
+  await start.press("Enter");
+  await expect(start).toHaveValue("4");
+});
+
 test("a method that failed on a wrong parameter can be corrected in place", async ({ app }) => {
   const update = app.locator('.threshold-card button:has-text("再計算")');
   const neighbors = app.locator('.param[name="n_neighbors"]');

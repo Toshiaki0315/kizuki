@@ -49,6 +49,16 @@ describe("buildTruthPanel", () => {
     expect(h.onOnset).toHaveBeenLastCalledWith(420);
   });
 
+  it("puts the onset back when the field is emptied, instead of taking it as 0", () => {
+    const h = handlers();
+    const panel = buildTruthPanel({ ...base, onset: 700 }, h);
+    const number = panel.root.querySelector<HTMLInputElement>("input[type=number]")!;
+    number.value = "";
+    number.dispatchEvent(new Event("change"));
+    expect(h.onOnset).not.toHaveBeenCalled();
+    expect(number.value).toBe("700");
+  });
+
   it("shows the onset as a point, a percentage and a time, and warns inside the training range", () => {
     const panel = buildTruthPanel({ ...base, onset: 700, timestamps: Array.from({ length: 1000 }, (_, i) => `t${i}`) }, handlers());
     expect(panel.root.textContent).toContain("700点目 (70.0%)");

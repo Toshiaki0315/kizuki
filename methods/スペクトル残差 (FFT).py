@@ -29,7 +29,8 @@ class SpectralResidualDetector(AnomalyDetectorBase):
         mag = np.abs(fft) + 1e-8
         log_amp = np.log(mag)
         phase = np.angle(fft)
-        kernel = np.ones(max(3, window)) / max(3, window)
+        width = min(max(3, window), len(log_amp))  # a short series has fewer frequencies than the window
+        kernel = np.ones(width) / width
         avg_log = np.convolve(log_amp, kernel, mode="same")
         sr = log_amp - avg_log
         recon = np.fft.irfft(np.exp(sr + 1j * phase), n=len(x))

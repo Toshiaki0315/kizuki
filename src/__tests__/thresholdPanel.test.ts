@@ -46,6 +46,20 @@ describe("buildThresholdPanel", () => {
     expect(panel.root.textContent).toContain("検知数: 1点 / 5");
   });
 
+  it("puts the threshold back when the field is emptied, instead of taking it as 0", () => {
+    const h = handlers();
+    const panel = buildThresholdPanel({ result: ok("zscore"), methodName: "Zスコア法", locale: "ja" }, h);
+    panel.update({ warning_threshold: 2, anomaly_threshold: 3 }, { warning: 1, anomaly: 1 });
+    const [warningNumber] = inputs(panel.root);
+    warningNumber.value = "";
+    warningNumber.dispatchEvent(new Event("change"));
+    expect(h.onThreshold).not.toHaveBeenCalled();
+    expect(warningNumber.value).toBe("2.000");
+    warningNumber.value = "0";
+    warningNumber.dispatchEvent(new Event("change"));
+    expect(h.onThreshold).toHaveBeenCalledWith("warning_threshold", 0);
+  });
+
   it("lets the parameters of a failed method be corrected and run again", () => {
     const h = handlers();
     const state = { result: null, methodName: "k近傍距離法", locale: "ja" as const, failedParams: { n_neighbors: 0 } };

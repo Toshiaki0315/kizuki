@@ -221,6 +221,7 @@ kizuki/
 │   ├── requirements.lock     # 動作確認済みの固定バージョン (配布先と CI で使用)
 │   └── <手法名>.py            # 各手法スクリプト (例: Zスコア法.py)
 ├── scripts/setup_python.sh   # 利用者向け Python 環境セットアップ
+├── scripts/check_licenses.py  # 依存パッケージのライセンス検査 (make check-licenses)
 ├── scripts/make_labeled_samples.py  # 正解ラベル付きサンプルの生成 (再現可能)
 ├── requirements-dev.txt      # 開発用 (実行用 + pytest)
 ├── samples/                  # 33種類の工場機器ログCSV (各10,000点、うち3種類は正解ラベル付き)
@@ -248,6 +249,7 @@ make dev
 | --- | --- | --- |
 | `make dev` | Vite のホットリロード付きで Tauri アプリを起動 | — |
 | `make app` | リリースビルドの `.app` を作成し、ad-hoc 署名を検証 | `src-tauri/target/release/bundle/macos/Kizuki.app` |
+| `make check-licenses` | Python・Node・Rust の依存パッケージのライセンスを検査し、許可していないものがあれば失敗 |
 | `make dmg` | `.app` を作成後、配布用ディスクイメージを APFS 形式で作成し、DMG からコピーした `.app` の署名と中身 (バージョン、手法スクリプト、requirements、サンプル、アイコン、Applications へのリンク) まで検証 (`scripts/make_dmg.sh`、`scripts/check_bundle.sh`) | `src-tauri/target/release/bundle/dmg/Kizuki_<version>_aarch64.dmg` |
 | `make setup` | Python と Node の依存をまとめて導入 | — |
 | `make test` | Python・TypeScript・Rust の単体テストをまとめて実行 (Python と TypeScript はカバレッジも測定。TypeScript は90%未満で失敗) | — |
@@ -257,6 +259,7 @@ make dev
 **画面操作の自動テスト (`make test-e2e`)**: Vite で起動した画面を Chromium と WebKit (Mac アプリの画面と同じ描画エンジン) の両方で操作して確かめます。
 - 操作の流れ: データ読み込み、手法の実行、閾値調整、拡大と移動、全手法の実行と中止、正解との評価 (区間 F1・誤報の回数を含む) と参考閾値 (点ごとの F1 と区間 F1)、データセット横断評価 (自分の CSV の追加、一つ抜き交差検証、決めた位置の適用) とその中止 (Python が止まること)、プロジェクトの保存と読み込み、保存していない変更の確認、終了後の作業の復元、レポート出力、言語切り替え、Python 環境がないときのセットアップ案内
 - 見た目 (`e2e/layout.e2e.ts`): 最小のウインドウサイズ (1100×700) で、日本語と英語のすべてのタブと設定画面について、横にはみ出す・ボタンの文字が折り返す・切れるといった崩れがないこと。Retina 画面でグラフが画面の解像度で描かれること
+- 配布するアプリと同じ制限 (`e2e/csp.e2e.ts`): ビルドした画面が、`tauri.conf.json` の CSP (画面で動くスクリプトの制限) のもとで動くこと
 
 Tauri の呼び出しは `e2e/backend.ts` が受け、本物の Python エンジン (`.venv`) を動かします (Rust 側は `cargo test` で確認)。Chromium はインストール済みの Google Chrome を使います。ない場合や WebKit は `npx playwright install chromium webkit` で入れてください (CI ではこちらを使い、2つのブラウザを別のジョブで並行して実行します)。
 

@@ -303,3 +303,23 @@ def test_parameters_a_method_does_not_have_are_left_out():
     detector = discover_methods()["lof"](params={"n_neighbors": 5, "contamination": 0.2})
     assert detector.params == {"n_neighbors": 5}
     assert detector.fit_and_detect(rng.normal(0, 1, 200))["params"] == {"n_neighbors": 5}
+
+
+def test_pca_keeps_an_error_to_look_at_with_too_many_components():
+    """With as many components as features everything is restored exactly and nothing stands out."""
+    rng = np.random.default_rng(0)
+    X = rng.normal(0, 1, (1000, 3))
+    X[:, 2] = X[:, 0] + X[:, 1] + rng.normal(0, 0.1, 1000)
+    X[800:, 2] += 5
+    results = [discover_methods()["pca"](params={"n_components": n}).fit_and_detect(X) for n in (2, 3, 99)]
+    assert results[0]["labels"][800:].count("normal") == 0
+    assert results[1]["labels"] == results[2]["labels"] == results[0]["labels"]
+
+
+@pytest.mark.parametrize("n_samples", [12, 20, 25, 40])
+@pytest.mark.parametrize("method_id", sorted(discover_methods()))
+def test_short_data_is_scored_too(method_id: str, n_samples: int):
+    X = np.random.default_rng(0).normal(0, 1, n_samples)
+    res = discover_methods()[method_id]().fit_and_detect(X)
+    assert len(res["scores"]) == n_samples
+    assert np.isfinite(res["scores"]).all()

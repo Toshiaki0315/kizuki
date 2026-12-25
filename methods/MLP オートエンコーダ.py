@@ -34,7 +34,8 @@ class MlpAutoencoderDetector(AnomalyDetectorBase):
             hidden_layer_sizes=hidden,
             max_iter=int(self.params["max_iter"]),
             random_state=int(self.params["random_state"]),
-            early_stopping=True,
+            # Early stopping holds back 10% of the rows, and needs at least two of them.
+            early_stopping=len(Xs) > 10,
         ).fit(Xs, Xs.ravel() if Xs.shape[1] == 1 else Xs)
         return self
 

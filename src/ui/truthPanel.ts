@@ -1,7 +1,7 @@
 import { t } from "../i18n";
 import { truthSegments, type DetectLevel } from "../lib/evaluation";
 import type { Locale } from "../types";
-import { el } from "./dom";
+import { el, enteredNumber } from "./dom";
 
 export interface TruthPanelState {
   locale: Locale;
@@ -64,7 +64,12 @@ export function buildTruthPanel(state: TruthPanelState, handlers: TruthPanelHand
     const number = el("input", { class: "num wide", attrs: { type: "number", min: "0", max, step: "1" } });
     const slider = el("input", { class: "slider purple", attrs: { type: "range", min: "0", max, step: "1" } });
     number.disabled = slider.disabled = !n || state.onset === null;
-    number.addEventListener("change", () => handlers.onOnset(clampIndex(Number(number.value))));
+    let shown = "";
+    number.addEventListener("change", () => {
+      const value = enteredNumber(number);
+      if (value === null) number.value = shown;
+      else handlers.onOnset(clampIndex(value));
+    });
     slider.addEventListener("input", () => handlers.onOnset(clampIndex(Number(slider.value))));
     controls = [
       el("label", { class: "row small truth-enable" }, [check, el("span", { text: t(L, "truthEnable") })]),
@@ -80,7 +85,8 @@ export function buildTruthPanel(state: TruthPanelState, handlers: TruthPanelHand
         return;
       }
       slider.value = String(onset);
-      if (document.activeElement !== number) number.value = String(onset);
+      shown = String(onset);
+      if (document.activeElement !== number) number.value = shown;
       const pct = n > 0 ? ((onset / n) * 100).toFixed(1) : "0";
       const time = state.timestamps?.[onset];
       valueText.textContent = `${t(L, "truthOnsetValue", { i: onset.toLocaleString("en-US"), pct })}${time ? ` · ${time}` : ""}`;

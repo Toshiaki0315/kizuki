@@ -3,7 +3,7 @@ import { sliderRange, type SuggestedThreshold } from "../lib/derive";
 import { formatNumber } from "../lib/format";
 import { formatParam } from "../lib/params";
 import type { Locale, MethodResultOk, Thresholds } from "../types";
-import { el } from "./dom";
+import { el, enteredNumber } from "./dom";
 
 export interface ThresholdPanelState {
   /** Result whose scores are shown; null until a method has been run (the panel is then disabled). */
@@ -47,7 +47,12 @@ function control(state: ThresholdPanelState, which: keyof Thresholds, handlers: 
   const auto = el("span", { class: "muted small", text: r ? t(L, "autoValue", { v: formatNumber(r.auto_thresholds[which]) }) : "" });
   number.disabled = slider.disabled = !r;
   slider.addEventListener("input", () => handlers.onThreshold(which, Number(slider.value)));
-  number.addEventListener("change", () => handlers.onThreshold(which, Number(number.value)));
+  let shown = "";
+  number.addEventListener("change", () => {
+    const value = enteredNumber(number);
+    if (value === null) number.value = shown;
+    else handlers.onThreshold(which, value);
+  });
   const label = t(L, which === "warning_threshold" ? "warningThreshold" : "anomalyThreshold");
   const total = r ? r.scores.length.toLocaleString("en-US") : "";
   return {
@@ -63,7 +68,8 @@ function control(state: ThresholdPanelState, which: keyof Thresholds, handlers: 
       slider.max = String(range.max);
       slider.step = String(range.step);
       slider.value = String(thr[which]);
-      if (document.activeElement !== number) number.value = formatNumber(thr[which]).replace(/,/g, "");
+      shown = formatNumber(thr[which]).replace(/,/g, "");
+      if (document.activeElement !== number) number.value = shown;
       count.textContent = t(L, "detected", { n: n.toLocaleString("en-US"), total });
     },
   };

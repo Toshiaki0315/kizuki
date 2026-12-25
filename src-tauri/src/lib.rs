@@ -221,6 +221,14 @@ fn set_menu_enabled(app: AppHandle, group: String, enabled: bool) -> Result<(), 
     menu::set_group_enabled(&app, group, enabled).map_err(|e| e.to_string())
 }
 
+/// The app is ending, however it was asked to (menu, Dock, last window, logging out): stop the
+/// comparison that may be running. Python has a process group of its own and would go on alone.
+fn on_run_event(job: &stream::Job, event: &tauri::RunEvent) {
+    if matches!(event, tauri::RunEvent::Exit) {
+        job.cancel();
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -278,8 +286,9 @@ pub fn run() {
             read_recovery,
             clear_recovery
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Kizuki");
+        .build(tauri::generate_context!())
+        .expect("error while starting Kizuki")
+        .run(|app, event| on_run_event(&app.state::<Arc<stream::Job>>(), &event));
 }
 
 #[cfg(test)]
@@ -289,6 +298,25 @@ mod tests {
     #[test]
     fn window_title_is_app_name_and_version() {
         assert_eq!(window_title("0.1.0"), "Kizuki v0.1.0");
+    }
+
+    #[test]
+    fn a_running_comparison_is_stopped_when_the_app_ends() {
+        let job = Arc::new(stream::Job::default());
+        let runner = Arc::clone(&job);
+        let (started, wait) = std::sync::mpsc::channel();
+        let handle = std::thread::spawn(move || {
+            let mut cmd = std::process::Command::new("/bin/sh");
+            cmd.args(["-c", r#"echo '{"type":"start"}'; sleep 30"#]);
+            runner.run(cmd, |_| started.send(()).unwrap())
+        });
+        wait.recv().unwrap();
+        on_run_event(&job, &tauri::RunEvent::Ready);
+        assert!(!handle.is_finished());
+        on_run_event(&job, &tauri::RunEvent::Exit);
+        assert_eq!(handle.join().unwrap(), Ok(stream::Outcome::Cancelled));
+        // Nothing running is fine too.
+        on_run_event(&job, &tauri::RunEvent::Exit);
     }
 
     #[test]

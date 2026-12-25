@@ -10,7 +10,7 @@ import { describeLevel, describeTruth } from "./lib/report";
 import { trainIndices } from "./lib/train";
 import type { Locale, MethodResultOk } from "./types";
 import { createScoreChart, createSignalChart, type ScoreChart, type ScoreOverlay, type SignalChart } from "./ui/charts";
-import { clear, el } from "./ui/dom";
+import { clear, el, enteredNumber } from "./ui/dom";
 import { buildGuideTab, revealCard } from "./ui/guide";
 import { buildCrossPanel } from "./ui/crossPanel";
 import { buildMatrixTable } from "./ui/matrix";
@@ -128,9 +128,14 @@ export function buildLayout(): void {
     });
   });
   ui.settingsBtn.addEventListener("click", () => store.set({ settingsOpen: true }));
-  const value = (ev: Event) => Number((ev.target as HTMLInputElement).value);
-  const onStart = (ev: Event) => setTrain({ start: value(ev) });
-  const onEnd = (ev: Event) => setTrain({ end: value(ev) });
+  const onTrain = (which: "start" | "end") => (ev: Event) => {
+    const input = ev.target as HTMLInputElement;
+    const value = enteredNumber(input);
+    if (value === null) input.value = String(store.get().train[which]);
+    else setTrain({ [which]: value });
+  };
+  const onStart = onTrain("start");
+  const onEnd = onTrain("end");
   ui.trainStartSlider.addEventListener("input", onStart);
   ui.trainStartNumber.addEventListener("change", onStart);
   ui.trainEndSlider.addEventListener("input", onEnd);

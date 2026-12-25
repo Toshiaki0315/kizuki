@@ -58,6 +58,6 @@ lint:
 	npm run typecheck
 	cd src-tauri && cargo clippy --all-targets
 
+# Fails when a Python, Node or Rust dependency has a license that is not on the allowed list.
 check-licenses:
-	@echo "Verify Python/Rust/Node licenses before pushing to GitHub."
-	@echo "Python: pip-licenses | Node: npx license-checker --summary | Rust: cargo license"
+	.venv/bin/python scripts/check_licenses.py

@@ -26,6 +26,12 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+/** What was typed into a number field; null when it is empty or not a number (which would read as 0). */
+export function enteredNumber(input: HTMLInputElement): number | null {
+  const value = Number(input.value);
+  return input.value.trim() === "" || !Number.isFinite(value) ? null : value;
+}
+
 export function clear(node: Element): void {
   node.replaceChildren();
 }
